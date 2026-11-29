@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from .trajectory import Step
 
-Format = Literal["claude", "codex", "text"]
+Format = Literal["claude", "codex", "cursor", "text"]
 
 _SKILL_PATH = re.compile(r"skills/([a-z0-9][a-z0-9-]*)/SKILL\.md")
 
@@ -63,6 +63,33 @@ class Transcript(BaseModel):
     unknown_events: int = 0
     events: int = 0
     """JSON events read from the stream. 0 means the output was not this format."""
+
+    def merge(self, later: Transcript) -> Transcript:
+        """This turn followed by ``later`` (a follow-up message in the same session)."""
+
+        def add(a: float | None, b: float | None) -> float | None:
+            return None if a is None and b is None else (a or 0) + (b or 0)
+
+        usage = None
+        if self.usage or later.usage:
+            a, b = self.usage or Usage(), later.usage or Usage()
+            usage = Usage(**{k: getattr(a, k) + getattr(b, k) for k in Usage.model_fields})
+        turns = add(self.turns, later.turns)
+        return Transcript(
+            format=self.format,
+            final=later.final,
+            steps=[*self.steps, *later.steps],
+            skills=list(dict.fromkeys([*self.skills, *later.skills])),
+            loaded=self.loaded,
+            usage=usage,
+            cost_usd=add(self.cost_usd, later.cost_usd),
+            turns=None if turns is None else int(turns),
+            stop_reason=later.stop_reason,
+            is_error=self.is_error or later.is_error,
+            permission_denials=self.permission_denials + later.permission_denials,
+            unknown_events=self.unknown_events + later.unknown_events,
+            events=self.events + later.events,
+        )
 
     @property
     def commands(self) -> list[str]:
@@ -195,6 +222,45 @@ def parse_codex(raw: str) -> Transcript:
     return t
 
 
+def parse_cursor(raw: str) -> Transcript:
+    """Parse ``agent -p --output-format stream-json`` output (Cursor CLI).
+
+    Written from the documented sample at cursor.com/docs/cli/reference/output-format
+    (read 2026-11-29). Tool calls arrive as ``{"<name>ToolCall": {"args": ...}}``;
+    the stream reports no cost, token usage or turn count, so those stay None.
+    """
+    t = Transcript(format="cursor")
+    texts: list[str] = []
+    for ev in _lines(raw):
+        t.events += 1
+        kind = ev.get("type")
+        if kind == "system" and ev.get("subtype") == "init":
+            t.loaded = {k: ev[k] for k in ("model", "permissionMode") if k in ev}
+        elif kind == "assistant":
+            for block in (ev.get("message") or {}).get("content") or []:
+                if block.get("type") == "text":
+                    texts.append(block.get("text", ""))
+        elif kind == "tool_call":
+            if ev.get("subtype") != "started":
+                continue
+            for name, body in (ev.get("tool_call") or {}).items():
+                tool = name.removesuffix("ToolCall")
+                args = body.get("args") if isinstance(body, dict) else None
+                t.steps.append(Step(tool=tool, args=args if isinstance(args, dict) else {}))
+        elif kind == "result":
+            t.final = texts[-1] if texts else ev.get("result", "")
+            t.stop_reason = ev.get("subtype", "")
+            t.is_error = bool(ev.get("is_error"))
+        elif kind in ("user", "system", "thinking"):
+            continue
+        else:
+            t.unknown_events += 1
+    if not t.final and texts:
+        t.final = texts[-1]
+    t.skills = _skills_from(t.steps)
+    return t
+
+
 def parse_text(raw: str) -> Transcript:
     """Any CLI that prints plain text: the whole output is the final reply."""
     return Transcript(format="text", final=raw.strip())
@@ -203,5 +269,6 @@ def parse_text(raw: str) -> Transcript:
 PARSERS: dict[str, Callable[[str], Transcript]] = {
     "claude": parse_claude,
     "codex": parse_codex,
+    "cursor": parse_cursor,
     "text": parse_text,
 }

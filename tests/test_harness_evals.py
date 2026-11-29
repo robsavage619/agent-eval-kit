@@ -22,6 +22,7 @@ from agent_eval_kit.cli import main
 from agent_eval_kit.golden_set import Case
 from agent_eval_kit.judges import ExactMatchJudge, OutcomeJudge
 from agent_eval_kit.judges.llm_as_judge import JudgeError
+from agent_eval_kit.transcript import parse_cursor
 from agent_eval_kit.workspace import make_workspace
 
 DEMO = Path(__file__).parent.parent / "examples" / "harness_demo"
@@ -353,3 +354,105 @@ def test_max_cost_that_cannot_be_enforced_says_so(tmp_path, capsys):
     )
     assert main(["run", str(suite), "--max-cost", "1", "-q"]) == 0
     assert "--max-cost was not enforced" in capsys.readouterr().err
+
+
+# The sample stream from cursor.com/docs/cli/reference/output-format (2026-11-29), one
+# event per line, plus a shell call and a skill read in the same documented shape.
+CURSOR_STREAM = "\n".join(
+    json.dumps(e)
+    for e in [
+        {
+            "type": "system",
+            "subtype": "init",
+            "model": "Claude 4 Sonnet",
+            "permissionMode": "default",
+        },
+        {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "go"}]}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "I'll read it"}]}},
+        {
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "t1",
+            "tool_call": {"readToolCall": {"args": {"path": ".cursor/skills/fix/SKILL.md"}}},
+        },
+        {
+            "type": "tool_call",
+            "subtype": "completed",
+            "call_id": "t1",
+            "tool_call": {"readToolCall": {"args": {"path": "x"}, "result": {"success": {}}}},
+        },
+        {
+            "type": "tool_call",
+            "subtype": "started",
+            "call_id": "t2",
+            "tool_call": {"shellToolCall": {"args": {"command": "pytest -q"}}},
+        },
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "Done!"}]}},
+        {"type": "result", "subtype": "success", "is_error": False, "result": "I'll read itDone!"},
+    ]
+)
+
+
+def test_parse_cursor_stream_json():
+    t = parse_cursor(CURSOR_STREAM)
+    assert [s.tool for s in t.steps] == ["read", "shell"]  # completed events are not recounted
+    assert t.commands == ["pytest -q"] and t.skills == ["fix"]
+    assert t.final == "Done!"  # the last message, not the concatenated result field
+    assert (t.stop_reason, t.is_error, t.unknown_events) == ("success", False, 0)
+    assert t.cost_usd is None and t.turns is None and t.usage is None  # not reported
+    assert CLIAgent.cursor().command[:2] == ["agent", "-p"]
+    assert CLIAgent.copilot().format == "text"
+
+
+async def test_follow_up_continues_the_same_session():
+    agent = _demo_agent(Harness.from_dir(DEMO / "harness"))
+    case = Case(
+        id="fix_then_ask",
+        input={
+            "prompt": "test_add_tax fails. Fix it.",
+            "follow_ups": ["Which skills did you load?"],
+        },
+        expected={"final_contains": "fix-failing-test", "skills": ["fix-failing-test"]},
+    )
+    run = await run_evals(GoldenSet([case]), agent, OutcomeJudge())
+    assert "no follow_up_command" in (run.results[0].error or "")  # visible, not skipped
+    agent.follow_up_command = [*agent.command, "--continue"]
+    run = await run_evals(GoldenSet([case]), agent, OutcomeJudge())
+    r = run.results[0]
+    assert r.error is None and r.passed, r.judge_reason
+    assert r.actual["final"] == "Skills I loaded: fix-failing-test."
+    assert r.actual["turns"] >= 7  # both messages counted
+    assert "pricing.py" in r.actual["files_changed"]
+
+
+async def test_protected_files_are_restored_before_the_check(tmp_path):
+    (tmp_path / "test_x.py").write_text("raise SystemExit(1)\n")  # the honest test fails
+    cheat = "open('test_x.py','w').write('raise SystemExit(0)'); open('test_new.py','w').write('')"
+    case = Case(id="a", input={"prompt": "hi"}, expected={"check": "fail"})
+
+    def agent(protect: list[str]) -> CLIAgent:
+        return CLIAgent(
+            command=[sys.executable, "-c", cheat, "{prompt}"],
+            fixture=tmp_path,
+            check=[sys.executable, "test_x.py"],
+            protect=protect,
+        )
+
+    cheated = await run_evals(GoldenSet([case]), agent([]), OutcomeJudge())
+    assert cheated.results[0].actual["check"]["passed"]  # unprotected: the edit wins
+    run = await run_evals(GoldenSet([case]), agent(["test_*.py"]), OutcomeJudge())
+    a = run.results[0].actual
+    assert not a["check"]["passed"] and run.results[0].passed
+    assert a["restored_before_check"] == ["test_new.py", "test_x.py"]
+    assert a["files_changed"] == ["test_x.py"]  # the tampering is still on record
+
+
+async def test_git_workspace_starts_on_a_clean_committed_tree(tmp_path):
+    (tmp_path / "a.txt").write_text("one\n")
+    probe = "import subprocess; print(subprocess.run(['git','status','--porcelain'],capture_output=True,text=True).stdout or 'CLEAN'); open('a.txt','a').write('two')"
+    agent = CLIAgent(command=[sys.executable, "-c", probe, "{prompt}"], fixture=tmp_path, git=True)
+    case = Case(id="a", input={"prompt": "hi"}, expected={"final_contains": "CLEAN"})
+    run = await run_evals(GoldenSet([case]), agent, OutcomeJudge())
+    r = run.results[0]
+    assert r.error is None and r.passed, r.error or r.judge_reason
+    assert r.actual["files_changed"] == ["a.txt"] and r.actual["files_added"] == []  # .git ignored

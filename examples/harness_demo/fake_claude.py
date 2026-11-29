@@ -22,6 +22,7 @@ import json
 import os
 import random
 import sys
+import tempfile
 from pathlib import Path
 
 FIXES = {
@@ -52,6 +53,7 @@ class Session:
         self.out_tokens = 0
         self.n = 0
         self.skills = skills
+        self.used: list[str] = []
 
     def say(self, text: str) -> None:
         self.turns += 1
@@ -61,6 +63,8 @@ class Session:
     def tool(self, name: str, args: dict, result: str = "ok") -> None:
         self.turns += 1
         self.n += 1
+        if name == "Skill":
+            self.used.append(args["skill"])
         self.in_tokens += 900 + len(result) // 4
         self.out_tokens += 60
         tid = f"toolu_{self.n:03d}"
@@ -126,6 +130,23 @@ def main() -> None:
         }
     )
     s = Session(skills)
+    # What a real CLI keeps in its session store: enough to answer a follow-up.
+    key = f"{os.environ.get('AEK_CASE')}-{os.environ.get('AEK_TRIAL')}-{arm}-{ws.name}"
+    memory = Path(tempfile.gettempdir()) / f"aek-fake-session-{key}.json"
+    if "--continue" in sys.argv:
+        used = json.loads(memory.read_text())["used"] if memory.is_file() else []
+        s.finish(f"Skills I loaded: {', '.join(used) or 'none'}.")
+        memory.unlink(missing_ok=True)
+        return
+    try:
+        _respond(s, prompt, ws, arm, contract, rng)
+    finally:
+        memory.write_text(json.dumps({"used": s.used}))
+
+
+def _respond(
+    s: Session, prompt: str, ws: Path, arm: str, contract: bool, rng: random.Random
+) -> None:
     target = next((name for name in FIXES if name in prompt), None)
     code, tests = ws / "pricing.py", ws / "test_pricing.py"
 

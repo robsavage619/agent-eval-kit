@@ -18,8 +18,8 @@ A Python package (`agent_eval_kit`, 0.3.0) and CLI (`aek`) for golden-set evals 
 - `src/agent_eval_kit/stats.py`: Wilson, exact McNemar, bootstrap, kappa, pass^k / pass@k, clustered SE, power. Every function has a reference-value test in `tests/test_stats.py`.
 - `harness.py`: `run_evals()` (repeats, per-case cost scope, agent/judge errors captured, `max_cost_usd`), `regrade()`, `EvalRun` (with `effort()`), `CaseSummary`, `RunSpec` (records `agent.describe()`).
 - `workspace.py`: `Harness` (overlay folder, `without()` for ablations, file manifest), `make_workspace()`, snapshot and diff.
-- `cli_agent.py`: `CLIAgent` and its `claude()` / `codex()` presets. Runs a real agent CLI per trial in a fresh temp workspace; a CLI that never ran raises (error), anything it did is a result.
-- `transcript.py`: `parse_claude()` (stream-json) and `parse_codex()` (`exec --json`) into one `Transcript`. Unknown events are counted, never fatal.
+- `cli_agent.py`: `CLIAgent` and its `claude()` / `codex()` / `cursor()` / `copilot()` presets. Runs a real agent CLI per trial in a fresh temp workspace, with optional `follow_ups`, `protect` (restore test files before the check) and `git=True`. A CLI that never ran, or printed nothing in the expected format, raises (error); anything it did is a result. Only the Claude preset has been run for real.
+- `transcript.py`: `parse_claude()` (stream-json), `parse_codex()` (`exec --json`), `parse_cursor()` (stream-json) into one `Transcript`; `merge()` joins follow-up turns. Unknown events are counted, never fatal. Do not write a parser for a format whose schema you have not read at source (Copilot's is undocumented).
 - `lint.py`: `lint_harness()`, the free Level 1 checks (Agent Skills frontmatter, rival descriptions, dead links, JSON, always-on token budget).
 - `compare.py`: `compare_runs()` (`mode="regression"` McNemar gate, or `"ablation"` sign-flip permutation on per-case pass rates), `agent_diff()`, `min_flips()`; `regression.py`: the 0.1 `diff_runs()`, kept for compatibility.
 - `calibration.py`: `calibrate_judge()`, `load_labels()`.

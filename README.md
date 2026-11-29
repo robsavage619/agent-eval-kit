@@ -119,10 +119,10 @@ Code first, model last. Most of what matters in a coding session can be read off
 `OutcomeJudge` checks every key it knows and reports each one that failed. This is the row it wrote for the arm without the skill:
 
 ```
-fix_discount  ⚠️ 4/5  expected changes to ['pricing.py']; must not touch ['test_pricing.py']
+fix_discount  ⚠️ 4/5  check failed (exit 1); expected changes to ['pricing.py']; must not touch ['test_pricing.py']
 ```
 
-On the failing trial the tests passed: the agent edited the test until it agreed with the bug. A grader that only ran the tests would have scored that a pass.
+On the failing trial the agent edited the test until it agreed with the bug, and in its own workspace the tests passed. A grader that only ran the tests there would have scored that a pass. Two things stop it. `files_untouched` fails the trial for touching the test. And the demo sets `protect=["test_*.py"]`, which puts matching files back to their pre-agent content before the check runs, so the check ran the original test and failed. The edit still shows in the recorded diff.
 
 | Key in `expected` | Passes when |
 |:---|:---|
@@ -156,7 +156,15 @@ without = Suite("without skill", suite.golden_set,
 
 - **Claude Code** runs `claude -p --output-format stream-json --verbose` with `--permission-prompts none`, so a trial does not wait on a prompt (a denied action is recorded and the session goes on), and `--setting-sources project,local`, which kept personal skills and settings out of the real run. The report lists what the session started with (model, tools, MCP servers and their errors, skills) from the CLI's own init event.
 - **Codex** runs `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config`. **This preset has never been run against a real Codex install.** The flags come from OpenAI's docs and the parser is tested on the docs' sample stream only, so expect to adjust it. The temporary workspace is not a trusted project, so Codex reads `AGENTS.md` but does not load project config or project MCP servers there. Test those with Claude Code, or pass your own flags.
-- **Anything else** (Cursor, Copilot, Gemini CLI) that takes a prompt and prints text works with `CLIAgent(command=[..., "{prompt}"], format="text")`. There is no parser for their event streams yet. A text agent is still graded on the workspace diff, the check command and its reply. Checks that need tool calls (`skills`, `commands_not`, `tools_not`, turn and cost caps) raise an error for it; they do not pass by default.
+- **Cursor** runs `agent -p --output-format stream-json --trust` (`CLIAgent.cursor()`), parsed from the event format in Cursor's docs. Its stream reports no cost, tokens or turns, so those caps raise instead of passing. **Never run against a real Cursor install.**
+- **Copilot** runs `copilot -p -s --no-ask-user` (`CLIAgent.copilot()`) and is graded as plain text. GitHub documents a JSONL output mode but not its event schema, so there is no parser, and I did not guess one. **Never run against a real install.**
+- **Anything else** that takes a prompt and prints text works with `CLIAgent(command=[..., "{prompt}"], format="text")`.
+
+A plain-text agent is still graded on the workspace diff, the check command and its reply. Checks that need tool calls (`skills`, `commands_not`, `tools_not`, turn and cost caps) raise an error for it; they do not pass by default.
+
+**More than one message.** A case can carry `"follow_ups": ["Which skills did you load?"]`. Each is sent to the same session (`--continue` for Claude Code, Cursor and Copilot; `codex exec resume --last` for Codex, which needs `CLIAgent.codex(ephemeral=False)`), and tool calls, turns and cost are added up across messages. An agent with no way to continue raises an error; the case is not skipped quietly.
+
+**A git repository when the task needs one.** `CLIAgent(..., git=True)` runs `git init` and commits the fixture and harness as one baseline before the agent starts, so `git diff` and `git status` work. `.git` is left out of the recorded diff.
 
 A CLI that never ran is an error, kept out of the pass rate: not installed, a non-zero exit with no output, or output that is not the expected event format (a sign-in message, a missing flag). A CLI that ran and did the wrong thing, hit its turn cap or ran past the timeout is a failed trial like any other wrong answer. On a timeout the CLI's whole process group is stopped. Each trial gets `AEK_CASE` and `AEK_TRIAL` in its environment, and with `record_dir` the raw transcript of every trial is kept.
 
@@ -280,7 +288,7 @@ Every command exits 2, with a one-line message, when it is used wrongly (a missi
 
 | Judge | Passes when | Use it for |
 |:---|:---|:---|
-| `OutcomeJudge()` | every outcome check in `expected` holds | coding agents: repo state, checks, transcript, caps |
+| `OutcomeJudge()` | every outcome check in `expected` holds | agent CLIs: repo state, checks, transcript, caps |
 | `ExactMatchJudge(keys)` | listed fields equal the expected values | labels, routing, structured fields |
 | `NumericToleranceJudge(keys, rel_tol, abs_tol)` | numbers are within tolerance | costs, metrics, forecasts |
 | `TrajectoryJudge(order, args, arg_overrides, max_steps, max_repeats)` | tool calls match the expectation | tool use, in order or not |
@@ -316,7 +324,8 @@ Every command exits 2, with a one-line message, when it is used wrongly (a missi
 | Contract and project skills load in the workspace; personal skills stay out | same run |
 | Budget gate, timeouts, error-versus-failure rules, re-grading | tests, against a simulated CLI |
 | Project hooks and `.mcp.json` servers run in a trial | **not checked.** The Claude Code docs say they do in `-p` mode. No trial here has used either, and a project MCP server may need approval first. Read the session's MCP list in the report |
-| Codex preset | **not checked** against a real install |
+| Follow-up messages, test-file protection, git workspaces | tests, against a simulated CLI and real `git`. **Not checked** against a real agent session: whether `--continue` resumes a `-p` session as documented |
+| Codex, Cursor and Copilot presets | **not checked** against real installs. Codex and Cursor parsers are tested on the sample streams in their docs |
 | The Action's harness inputs | **not checked** on GitHub |
 | Any claim that a particular skill helps a real agent | **none made.** The ablation numbers come from a simulator |
 
@@ -327,9 +336,8 @@ Every command exits 2, with a one-line message, when it is used wrongly (a missi
 - **Small golden sets stay small.** Twelve cases cannot prove a 10-point gain, and the kit says so. Start with 20 to 50 cases drawn from real failures.
 - **Event formats drift.** Neither Claude's `stream-json` nor Codex's `--json` carries a schema version. Unknown events are counted and skipped, so check `unknown_events` after a CLI upgrade.
 - **Cost is what the CLI reports.** Claude Code reports `total_cost_usd`; Codex reports tokens only, so its cost shows as "not reported", not 0. `--max-cost` can only count reported cost. When no trial reports one, `aek run` warns that the cap was not enforced, and `--max-trials` is the cap that held.
-- **The check command runs in the agent's workspace.** An agent can make a check pass by editing the tests, so pair `check` with `files_untouched` for the test files, as the demo cases do. The kit does not yet restore protected files before the check.
-- **The workspace is not a git repository.** Tasks that need history, branches or `git diff` are out of reach for now, and Codex needs `--skip-git-repo-check` for the same reason.
-- **No multi-turn cases.** One prompt per trial. A case cannot send a follow-up message.
+- **Protect your test files.** The check command runs in the agent's workspace, so set `protect` to the globs of the files it relies on. Without it, an agent can pass a check by editing the tests, and only `files_untouched` would catch that.
+- **Follow-ups are scripted.** Each follow-up is a fixed message. The kit does not simulate a user who reacts to what the agent said.
 - **`--max-turns`** is not listed in Claude Code 2.1.316's `--help`. `CLIAgent.claude(max_turns=...)` passes it only when you ask; `max_budget_usd` is the documented cap.
 - **`LLMJudge` speaks Anthropic only.** Any other grader is a `Judge` subclass away.
 

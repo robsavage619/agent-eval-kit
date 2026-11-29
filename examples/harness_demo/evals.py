@@ -27,7 +27,13 @@ fake += ["--output-format", "stream-json", "--verbose"]
 
 
 def agent(h: Harness) -> CLIAgent:
-    return CLIAgent(command=fake, format="claude", harness=h, fixture=HERE / "fixture")
+    return CLIAgent(
+        command=fake,
+        format="claude",
+        harness=h,
+        fixture=HERE / "fixture",
+        protect=["test_*.py"],  # tests go back to their original before the check runs
+    )
 
 
 suite = Suite(

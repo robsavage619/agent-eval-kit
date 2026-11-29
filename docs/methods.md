@@ -62,6 +62,12 @@ The report gives the mean d with a paired bootstrap interval, the fewest differi
 - **Could not tell is not a pass.** A cap the CLI did not report (Codex reports no cost), a `check` expectation with no check command, or a skill, command or tool check on a plain-text agent (which reports no tool calls, so an empty list means "not observed") raises `JudgeError`. The trial is an error, outside every statistic, and the run fails on errors unless `--max-errors` allows them.
 - **Infrastructure is not the agent.** A CLI that produced no output and exited non-zero, or whose output held no events of the expected format (a sign-in message, a missing flag), raises in the agent, so it is an error. A CLI that ran and then hit its turn cap, its budget or the timeout produced a result, and that result is graded like any other.
 
+## Protected files, follow-ups and git
+
+- **Protected files.** Files matching `protect` are put back to their pre-agent bytes after the workspace diff is recorded and before the check command runs. Files the agent added that match are removed. So the diff shows what the agent did, and the check runs against the files you wrote. `restored_before_check` lists what was put back.
+- **Follow-ups.** Each message in a case's `follow_ups` is sent to the same session with the agent's `follow_up_command`. The transcript is the concatenation: tool calls and skills in order, turns, tokens and cost summed (a value no message reported stays "not reported"), and the final reply and stop reason from the last message. The workspace diff and the check come after the last message. A timeout ends the trial at that message.
+- **Git.** With `git=True` the workspace gets `git init` and one commit of fixture plus harness before the first snapshot. `.git` is excluded from snapshots and diffs. A failure to set it up is an error, not a failed trial.
+
 ## Cost and budgets
 
 For a `CLIAgent`, a trial's cost is what the CLI reports (`total_cost_usd` for Claude Code) plus anything recorded on the case's `CostTracker` scope. **Cost per passing trial** is total spend over passing trials: the price of one resolved task with the failures paid for too. Effort means (turns, tokens, seconds) are over trials that reported them; a value no trial reported shows as "not reported", never 0.
