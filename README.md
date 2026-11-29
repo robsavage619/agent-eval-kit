@@ -317,6 +317,10 @@ Every command exits 2, with a one-line message, when it is used wrongly (a missi
 - **`--max-turns`** is not listed in Claude Code 2.1.316's `--help`. `CLIAgent.claude(max_turns=...)` passes it only when you ask; `max_budget_usd` is the documented cap.
 - **`LLMJudge` speaks Anthropic only.** Any other grader is a `Judge` subclass away.
 
+## How this was built
+
+I built this with Claude Code. I chose the statistics, the design rule (a result has to say how far to trust itself), and what the demo should show. Claude wrote most of the code and prose, and the commit trailers say so. Tests, ruff, and pyright run in CI with no API key. An independent review pass found real bugs before the 0.2.0 release, such as errors being counted as failures, and they were fixed. The numbers in this README come from the included example in `examples/support_agent`, so you can reproduce them.
+
 ## Development
 
 ```bash
