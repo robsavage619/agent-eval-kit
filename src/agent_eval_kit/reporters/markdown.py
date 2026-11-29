@@ -84,6 +84,8 @@ def write_markdown(run: EvalRun, path: str | Path | None = None) -> str:
             lines.append(f"| `{ts.tag}` | {ts.n_cases} | {_pct(ts.pass_rate)} | {_ci(ts.ci)} |")
         lines.append("")
 
+    lines += _effort_section(run)
+
     flaky = {c.case_id for c in run.flaky_cases}
     lines += ["## Cases", "", "| Case | Result | Score | Reason |", "|:---|:---:|---:|:---|"]
     for case in run.cases:
@@ -104,6 +106,59 @@ def write_markdown(run: EvalRun, path: str | Path | None = None) -> str:
     return _write("\n".join(lines) + "\n", path)
 
 
+def _money(x: float | None) -> str:
+    return "not reported" if x is None else f"${x:.4f}"
+
+
+def _num(x: float | None, unit: str = "", digits: int = 1) -> str:
+    return "not reported" if x is None else f"{x:,.{digits}f}{unit}"
+
+
+def _effort_section(run: EvalRun) -> list[str]:
+    """Cost and effort, plus what the session loaded, for CLI-agent runs."""
+    if not any("turns" in r.actual for r in run.results):
+        return []
+    e = run.effort()
+    lines = [
+        "## Cost and effort",
+        "",
+        "| | |",
+        "|:---|---:|",
+        f"| Cost per trial | {_money(e['cost_per_trial'])} |",
+        f"| Cost per passing trial | **{_money(e['cost_per_pass'])}** |",
+        f"| Mean turns | {_num(e['mean_turns'])} |",
+        f"| Mean tokens | {_num(e['mean_tokens'])} |",
+        f"| Mean time | {_num(e['mean_seconds'], ' s', 2)} |",
+        "",
+    ]
+    stops: dict[str, int] = {}
+    for r in run.results:
+        if r.error is None:
+            reason = r.actual.get("stop_reason") or "unknown"
+            stops[reason] = stops.get(reason, 0) + 1
+    if stops:
+        lines += [
+            "Stop reasons: " + ", ".join(f"`{k}` {v}" for k, v in sorted(stops.items())),
+            "",
+        ]
+    loaded = next((r.actual.get("loaded") for r in run.results if r.actual.get("loaded")), None)
+    if loaded:
+        lines += ["**What the session started with** (from the CLI's init event):", ""]
+        for key, value in loaded.items():
+            if isinstance(value, list):
+                names = [v.get("name", str(v)) if isinstance(v, dict) else str(v) for v in value]
+                shown = ", ".join(f"`{n}`" for n in names[:12])
+                more = f" and {len(names) - 12} more" if len(names) > 12 else ""
+                lines.append(f"- {key}: {len(names)}{': ' + shown if names else ''}{more}")
+            else:
+                lines.append(f"- {key}: `{value}`")
+        lines.append("")
+    if run.spec.agent.get("harness"):
+        files = run.spec.agent["harness"].get("files", {})
+        lines += [f"Harness `{run.spec.agent['harness'].get('harness')}`: {len(files)} files.", ""]
+    return lines
+
+
 _VERDICT = {
     "regression": "❌ **Regression.** More cases broke than chance explains.",
     "improvement": "✅ **Improvement.** More cases were fixed than chance explains.",
@@ -113,7 +168,16 @@ _VERDICT = {
 
 def write_comparison_markdown(cmp: Comparison, path: str | Path | None = None) -> str:
     """Report for baseline vs current, written to work as a PR comment."""
-    lines = ["# Eval comparison", "", _VERDICT[cmp.verdict], ""]
+    title = "# Ablation" if cmp.mode == "ablation" else "# Eval comparison"
+    lines = [title, "", _VERDICT[cmp.verdict], ""]
+    if cmp.mode == "ablation":
+        lo, hi = cmp.pass_rate_delta_ci
+        lines += [
+            f"Pass rate moved **{cmp.pass_rate_delta * 100:+.1f} points** "
+            f"(95% CI {lo * 100:+.1f} to {hi * 100:+.1f}) over {cmp.n_paired} paired cases; "
+            f"sign-flip permutation p = {cmp.pass_rate_p:.3f} (alpha {cmp.alpha}).",
+            "",
+        ]
     for warning in cmp.warnings:
         lines += [f"> ⚠️ {warning}", ""]
     if cmp.critical_regressions:
@@ -125,20 +189,44 @@ def write_comparison_markdown(cmp: Comparison, path: str | Path | None = None) -
         f"| Pass rate | {_pct(cmp.baseline_pass_rate)} | {_pct(cmp.current_pass_rate)} |",
         f"| 95% CI | {_ci(cmp.baseline_ci)} | {_ci(cmp.current_ci)} |",
         "",
-        f"Cases regressed: **{cmp.regressed}**, improved: **{cmp.improved}**, "
-        f"degraded: **{cmp.degraded}**, flaky in baseline (set aside): **{cmp.flaky}**. "
-        f"Exact McNemar p = {cmp.p_value:.3f} (alpha {cmp.alpha}). Mean score change "
-        f"{cmp.score_delta:+.3f} (95% CI {cmp.score_delta_ci[0]:+.3f} to "
-        f"{cmp.score_delta_ci[1]:+.3f}).",
-        "",
-        "**What this comparison can see.** With "
-        f"{cmp.n_paired} paired cases, a paired test would catch a true change of about "
-        f"**{cmp.min_detectable_effect:.0%}** in mean score 80% of the time. Separately, the "
-        f"exact test cannot call anything significant until at least **{cmp.flip_floor}** "
-        f"cases flip the same way ({cmp.flip_floor / max(cmp.n_paired, 1):.0%} of these "
-        "cases). Smaller changes can hide inside a 'no detectable change'.",
-        "",
     ]
+    if cmp.mode == "regression":
+        lines += [
+            f"Cases regressed: **{cmp.regressed}**, improved: **{cmp.improved}**, "
+            f"degraded: **{cmp.degraded}**, flaky in baseline (set aside): **{cmp.flaky}**. "
+            f"Exact McNemar p = {cmp.p_value:.3f} (alpha {cmp.alpha}). Mean score change "
+            f"{cmp.score_delta:+.3f} (95% CI {cmp.score_delta_ci[0]:+.3f} to "
+            f"{cmp.score_delta_ci[1]:+.3f}).",
+            "",
+            "**What this comparison can see.** With "
+            f"{cmp.n_paired} paired cases, a paired test would catch a true change of about "
+            f"**{cmp.min_detectable_effect:.0%}** in mean score 80% of the time. Separately, "
+            f"the exact test cannot call anything significant until at least "
+            f"**{cmp.flip_floor}** cases flip the same way "
+            f"({cmp.flip_floor / max(cmp.n_paired, 1):.0%} of these cases). Smaller changes "
+            "can hide inside a 'no detectable change'.",
+            "",
+        ]
+    if cmp.agent_changes:
+        lines += ["**What changed in the agent:**", ""]
+        lines += [f"- `{c}`" for c in cmp.agent_changes]
+        lines.append("")
+    if cmp.baseline_effort.get("cost_per_trial") is not None or cmp.current_effort.get(
+        "mean_turns"
+    ):
+        b, c = cmp.baseline_effort, cmp.current_effort
+        lines += [
+            "| Effort | Baseline | Current |",
+            "|:---|---:|---:|",
+            f"| Cost per passing trial | {_money(b.get('cost_per_pass'))} "
+            f"| {_money(c.get('cost_per_pass'))} |",
+            f"| Mean turns | {_num(b.get('mean_turns'))} | {_num(c.get('mean_turns'))} |",
+            f"| Mean tokens | {_num(b.get('mean_tokens'))} | {_num(c.get('mean_tokens'))} |",
+            "",
+        ]
+    if cmp.mode == "ablation":
+        lines += _ablation_tables(cmp)
+        return _write("\n".join(lines), path)
     sections = [
         ("regressed", "Regressed"),
         ("degraded", "Degraded (passed every baseline trial, now fails some)"),
@@ -160,6 +248,39 @@ def write_comparison_markdown(cmp: Comparison, path: str | Path | None = None) -
             lines.append(f"| `{c.case_id}`{flag} | {b} | {n} |")
         lines.append("")
     return _write("\n".join(lines), path)
+
+
+def _ablation_tables(cmp: Comparison) -> list[str]:
+    """Where the arms differ: per tag, then per case. Descriptive, not tested."""
+    scored = [
+        c
+        for c in cmp.changes
+        if c.baseline_pass_rate is not None and c.current_pass_rate is not None
+    ]
+    lines = ["## By tag", "", "| Tag | Cases | Baseline | Current | Change |"]
+    lines.append("|:---|---:|---:|---:|---:|")
+    for tag in sorted({t for c in scored for t in c.tags}):
+        group = [c for c in scored if tag in c.tags]
+        b = sum(c.baseline_pass_rate or 0.0 for c in group) / len(group)
+        n = sum(c.current_pass_rate or 0.0 for c in group) / len(group)
+        lines.append(
+            f"| `{tag}` | {len(group)} | {_pct(b)} | {_pct(n)} | {(n - b) * 100:+.1f} pts |"
+        )
+    moved = sorted(
+        (c for c in scored if c.current_pass_rate != c.baseline_pass_rate),
+        key=lambda c: (c.current_pass_rate or 0.0) - (c.baseline_pass_rate or 0.0),
+    )
+    if moved:
+        lines += ["", "## Cases that moved", "", "| Case | Baseline | Current |"]
+        lines.append("|:---|---:|---:|")
+        for c in moved:
+            flag = " 🚨" if c.case_id in cmp.critical_regressions else ""
+            lines.append(
+                f"| `{c.case_id}`{flag} | {_pct(c.baseline_pass_rate or 0.0)} "
+                f"| {_pct(c.current_pass_rate or 0.0)} |"
+            )
+    lines.append("")
+    return lines
 
 
 _TRUST = {

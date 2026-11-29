@@ -1,6 +1,6 @@
 [project]
 name = "agent-eval-kit"
-version = "0.2.0"
+version = "0.3.0"
 description = "Golden-set evals for LLM agents that check their own checks: confidence intervals, flaky-case detection, judge calibration, and trajectory evals."
 readme = "README.md"
 license = { file = "LICENSE" }

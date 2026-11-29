@@ -1,0 +1,254 @@
+"""Run a real agent CLI, headless, in a fresh workspace, as an eval agent.
+
+:class:`CLIAgent` is an ordinary agent function (``async (dict) -> dict``), so
+everything else in the kit (repeats, judges, comparison, calibration) works on
+it unchanged. Per trial it:
+
+1. copies the fixture repo into a new temporary folder and lays the harness
+   (contract, skills, settings, ``.mcp.json``) over it,
+2. runs the CLI once with the case prompt and a timeout,
+3. parses its event stream into a :class:`~agent_eval_kit.transcript.Transcript`,
+4. diffs the workspace and, if asked, runs a check command there (your tests),
+5. returns all of it as the trial's ``actual``, then deletes the folder.
+
+A CLI that never ran (not installed, not signed in, empty output with a
+non-zero exit) raises, so the trial is an *error*, kept out of the pass rate.
+A CLI that ran and did the wrong thing, hit its turn cap or looped until the
+timeout is a *result*: it fails its checks like any other wrong answer.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import shutil
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .cost_tracker import current_case
+from .transcript import PARSERS, Format
+from .workspace import Harness, changes, make_workspace, snapshot
+
+_TAIL = 4_000
+
+
+@dataclass
+class CLIAgent:
+    """An agent CLI under test.
+
+    Args:
+        command: argv with a ``{prompt}`` placeholder, e.g.
+            ``["claude", "-p", "{prompt}", "--output-format", "stream-json", "--verbose"]``.
+        format: How to parse stdout: ``claude``, ``codex`` or ``text``.
+        harness: Files laid over the workspace (contract, skills, settings).
+        fixture: A folder copied into every workspace first.
+        check: A command run in the workspace after the agent, such as your
+            tests. Its exit code lands in ``actual["check"]``.
+        timeout: Seconds before the agent is stopped. A stopped agent is a
+            failed trial (``stop_reason == "timeout"``), not an error.
+        env: Extra environment variables for the CLI.
+        record_dir: If set, raw stdout, stderr and a record of every trial are
+            kept here, so the run can be read or re-parsed later.
+        name: Shown in reports. Defaults to the executable and harness name.
+    """
+
+    command: list[str]
+    format: Format = "text"
+    harness: Harness | None = None
+    fixture: str | Path | None = None
+    check: list[str] | None = None
+    timeout: float = 600.0
+    env: dict[str, str] = field(default_factory=dict)
+    record_dir: str | Path | None = None
+    name: str = ""
+
+    def __post_init__(self) -> None:
+        if not any("{prompt}" in part for part in self.command):
+            raise ValueError("command needs a {prompt} placeholder")
+        if self.format not in PARSERS:
+            raise ValueError(f"unknown format {self.format!r}; use one of {sorted(PARSERS)}")
+
+    @classmethod
+    def claude(
+        cls,
+        *,
+        max_budget_usd: float | None = None,
+        max_turns: int | None = None,
+        model: str | None = None,
+        permission_mode: str = "acceptEdits",
+        isolate_user_config: bool = True,
+        extra_args: list[str] | None = None,
+        **kwargs: Any,
+    ) -> CLIAgent:
+        """Claude Code in print mode, emitting stream-json.
+
+        Project files in the workspace (``CLAUDE.md``, ``.claude/skills``,
+        ``.claude/settings.json`` hooks, ``.mcp.json``) are live in ``-p`` mode,
+        so the harness really runs, hooks included. With
+        ``isolate_user_config`` the session loads project and local settings
+        only (``--setting-sources project,local``), so an engineer's personal
+        setup does not leak into the eval. Read ``loaded`` in the report for
+        what the session actually started with. Permission prompts are denied
+        (``--permission-prompts none``), so a trial never hangs on one.
+
+        Flags checked against ``claude --help`` 2.1.316. ``--max-turns`` is not
+        listed there; pass ``max_turns`` only after checking your version.
+        """
+        cmd = ["claude", "-p", "{prompt}", "--output-format", "stream-json", "--verbose"]
+        cmd += ["--permission-mode", permission_mode, "--permission-prompts", "none"]
+        if isolate_user_config:
+            cmd += ["--setting-sources", "project,local"]
+        if max_budget_usd is not None:
+            cmd += ["--max-budget-usd", str(max_budget_usd)]
+        if max_turns is not None:
+            cmd += ["--max-turns", str(max_turns)]
+        if model:
+            cmd += ["--model", model]
+        return cls(command=cmd + list(extra_args or []), format="claude", **kwargs)
+
+    @classmethod
+    def codex(
+        cls,
+        *,
+        model: str | None = None,
+        sandbox: str = "workspace-write",
+        isolate_user_config: bool = True,
+        extra_args: list[str] | None = None,
+        **kwargs: Any,
+    ) -> CLIAgent:
+        """OpenAI Codex CLI, ``codex exec --json``.
+
+        The workspace is a fresh temporary folder: not a git repository (hence
+        ``--skip-git-repo-check``) and not a trusted project, so Codex reads
+        ``AGENTS.md`` but does not load project config or project MCP servers.
+        ``--ephemeral`` keeps session files off disk; ``--ignore-user-config``
+        skips ``$CODEX_HOME/config.toml``. Flags from
+        developers.openai.com/codex/noninteractive, read 2026-11-29.
+        """
+        cmd = ["codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check"]
+        cmd += ["--sandbox", sandbox]
+        if isolate_user_config:
+            cmd.append("--ignore-user-config")
+        if model:
+            cmd += ["--model", model]
+        return cls(command=cmd + list(extra_args or []) + ["{prompt}"], format="codex", **kwargs)
+
+    def describe(self) -> dict[str, Any]:
+        """Everything that defines this agent, for the run spec and comparisons."""
+        return {
+            "agent": self.name or Path(self.command[0]).name,
+            "command": self.command,
+            "format": self.format,
+            "harness": self.harness.describe() if self.harness else None,
+            "fixture": _tree_hash(Path(self.fixture)) if self.fixture else None,
+            "check": self.check,
+            "timeout": self.timeout,
+        }
+
+    async def __call__(self, case_input: dict[str, Any]) -> dict[str, Any]:
+        prompt = case_input.get("prompt")
+        if not isinstance(prompt, str) or not prompt:
+            raise ValueError("a CLIAgent case needs input.prompt")
+        workspace = make_workspace(
+            case_input.get("fixture", self.fixture), self.harness, case_input.get("files")
+        )
+        try:
+            return await self._run(case_input, prompt, workspace)
+        finally:
+            shutil.rmtree(workspace, ignore_errors=True)
+
+    async def _run(
+        self, case_input: dict[str, Any], prompt: str, workspace: Path
+    ) -> dict[str, Any]:
+        key = current_case() or "adhoc"
+        argv = [part.replace("{prompt}", prompt) for part in self.command]
+        argv += [str(a) for a in case_input.get("args", [])]
+        env = {
+            **os.environ,
+            **self.env,
+            "AEK_CASE": key.rsplit("#", 1)[0],
+            "AEK_TRIAL": key.rsplit("#", 1)[-1],
+        }
+        before = snapshot(workspace)
+        t0 = time.perf_counter()
+        stdout, stderr, code, timed_out = await _exec(argv, workspace, env, self.timeout)
+        seconds = time.perf_counter() - t0
+        if not stdout.strip() and code not in (0, None) and not timed_out:
+            raise RuntimeError(
+                f"{argv[0]} exited {code} with no output: {stderr.strip()[-300:] or 'no stderr'}"
+            )
+        transcript = PARSERS[self.format](stdout)
+        if timed_out:
+            transcript.stop_reason = "timeout"
+        diff = changes(before, snapshot(workspace))
+
+        check = case_input.get("check", self.check)
+        check_result = None
+        if check:
+            out, err, ccode, ctimed = await _exec(list(check), workspace, env, self.timeout)
+            check_result = {
+                "exit_code": -1 if ctimed else ccode,
+                "passed": ccode == 0 and not ctimed,
+                "output": (out + err)[-_TAIL:],
+            }
+
+        actual: dict[str, Any] = {
+            "final": transcript.final,
+            "trajectory": [s.model_dump() for s in transcript.steps],
+            "skills": transcript.skills,
+            "commands": transcript.commands,
+            "loaded": transcript.loaded,
+            **diff,
+            "check": check_result,
+            "usage": transcript.usage.model_dump() if transcript.usage else None,
+            "cost_usd": transcript.cost_usd,
+            "turns": transcript.turns,
+            "stop_reason": transcript.stop_reason,
+            "is_error": transcript.is_error,
+            "permission_denials": transcript.permission_denials,
+            "exit_code": code,
+            "seconds": round(seconds, 2),
+            "stderr": stderr[-_TAIL:],
+        }
+        if self.record_dir:
+            folder = Path(self.record_dir) / re.sub(r"[^\w.#-]", "_", key)
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "stdout.jsonl").write_text(stdout)
+            (folder / "stderr.txt").write_text(stderr)
+            (folder / "record.json").write_text(json.dumps(actual, indent=2, default=str))
+            actual["transcript_path"] = str(folder / "stdout.jsonl")
+        return actual
+
+
+async def _exec(
+    argv: list[str], cwd: Path, env: dict[str, str], timeout: float
+) -> tuple[str, str, int | None, bool]:
+    """Run a command. Return stdout, stderr, exit code and whether it timed out."""
+    proc = await asyncio.create_subprocess_exec(
+        *argv,
+        cwd=cwd,
+        env=env,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except TimeoutError:
+        proc.kill()
+        out, err = await proc.communicate()
+        return out.decode(errors="replace"), err.decode(errors="replace"), None, True
+    return out.decode(errors="replace"), err.decode(errors="replace"), proc.returncode, False
+
+
+def _tree_hash(folder: Path) -> str:
+    h = hashlib.sha256()
+    for rel, data in snapshot(folder).items():
+        h.update(rel.encode())
+        h.update(hashlib.sha256(data).digest())
+    return h.hexdigest()[:12]

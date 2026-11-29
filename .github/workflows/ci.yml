@@ -37,3 +37,7 @@ jobs:
         run: |
           uv run aek run examples/support_agent/evals.py --repeats 5 --out current.json -q
           uv run aek compare examples/support_agent/baseline.json current.json -q
+          uv run aek lint examples/harness_demo/harness
+          uv run aek run examples/harness_demo/evals.py --repeats 3 --max-trials 36 --out with.json -q
+          uv run aek run examples/harness_demo/evals.py:without_skill --repeats 3 --max-trials 36 --out without.json -q
+          uv run aek compare without.json with.json --ablation -q

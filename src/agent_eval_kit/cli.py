@@ -16,7 +16,8 @@ from pydantic import ValidationError
 
 from .calibration import calibrate_judge, load_labels
 from .compare import compare_runs, min_flips
-from .harness import EvalRun
+from .harness import EvalRun, regrade
+from .lint import lint_harness
 from .reporters import (
     write_calibration_markdown,
     write_comparison_markdown,
@@ -33,9 +34,24 @@ def _load_run(path: str) -> EvalRun:
     return EvalRun.model_validate_json(Path(path).read_text())
 
 
+def _budget_problem(planned: int, args: argparse.Namespace, spends: bool) -> str | None:
+    if spends and args.max_trials is None:
+        return (
+            f"this suite runs a real agent CLI ({planned} trials planned). "
+            "State a budget with --max-trials (and --max-cost) before anything runs"
+        )
+    if args.max_trials is not None and planned > args.max_trials:
+        return f"{planned} trials planned, over --max-trials {args.max_trials}. Nothing was run"
+    return None
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     suite = load_suite(args.suite)
-    run = asyncio.run(suite.run(repeats=args.repeats, tag=args.tag))
+    problem = _budget_problem(suite.planned_trials(args.repeats, args.tag), args, suite.spends)
+    if problem:
+        print(f"error: {problem}", file=sys.stderr)
+        return 2
+    run = asyncio.run(suite.run(repeats=args.repeats, tag=args.tag, max_cost_usd=args.max_cost))
     if run.n_cases == 0:
         what = f"with tag {args.tag!r}" if args.tag else "in the golden set"
         print(f"error: no cases {what}", file=sys.stderr)
@@ -67,7 +83,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
 
 def _cmd_compare(args: argparse.Namespace) -> int:
-    cmp = compare_runs(_load_run(args.baseline), _load_run(args.current), alpha=args.alpha)
+    cmp = compare_runs(
+        _load_run(args.baseline),
+        _load_run(args.current),
+        alpha=args.alpha,
+        mode="ablation" if args.ablation else "regression",
+    )
     md = write_comparison_markdown(cmp, args.markdown)
     if args.json:
         Path(args.json).write_text(cmp.model_dump_json(indent=2))
@@ -139,6 +160,52 @@ def _cmd_power(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_plan(args: argparse.Namespace) -> int:
+    suite = load_suite(args.suite)
+    golden = suite.golden_set.filter(args.tag) if args.tag else suite.golden_set
+    repeats = args.repeats or suite.repeats
+    planned = len(golden) * repeats
+    line = f"{len(golden)} cases x {repeats} trials = {planned} trials"
+    if args.prior:
+        effort = _load_run(args.prior).effort()
+        per = effort.get("cost_per_trial")
+        if per is not None:
+            line += f", about ${per * planned:.2f} at ${per:.4f} per trial in {args.prior}"
+    print(line + (". Runs a real agent CLI: state --max-trials." if suite.spends else "."))
+    return 0
+
+
+def _cmd_grade(args: argparse.Namespace) -> int:
+    suite = load_suite(args.suite)
+    run = asyncio.run(regrade(_load_run(args.run), suite.judge))
+    if args.out:
+        Path(args.out).write_text(run.model_dump_json(indent=2))
+    md = write_markdown(run, args.markdown)
+    if not args.quiet:
+        print(md)
+    return 0
+
+
+def _cmd_lint(args: argparse.Namespace) -> int:
+    rep = lint_harness(args.path, always_on_budget=args.budget)
+    print(f"# Harness lint: {rep.root}\n")
+    print(
+        f"Always-on layer: about **{rep.always_on_tokens}** tokens "
+        f"(budget {rep.always_on_budget}), {len(rep.skills)} skills.\n"
+    )
+    if rep.breakdown:
+        print("| Part | Tokens |\n|:---|---:|")
+        for part, n in sorted(rep.breakdown.items(), key=lambda kv: -kv[1]):
+            print(f"| `{part}` | {n} |")
+        print()
+    for f in rep.findings:
+        print(f"- **{f.level}** `{f.path}`: {f.message}")
+    if not rep.findings:
+        print("No findings.")
+    warnings = len(rep.findings) - len(rep.errors)
+    return 1 if rep.errors or (args.strict and warnings) else 0
+
+
 def _cmd_report(args: argparse.Namespace) -> int:
     print(write_markdown(_load_run(args.run), args.markdown))
     return 0
@@ -170,14 +237,47 @@ def build_parser() -> argparse.ArgumentParser:
         default=0,
         help="fail if more trials than this errored (default 0)",
     )
+    run.add_argument("--max-trials", type=int, help="refuse to start if more trials are planned")
+    run.add_argument(
+        "--max-cost", type=float, help="start no new trial once this many USD are spent"
+    )
     run.add_argument("-q", "--quiet", action="store_true")
     run.set_defaults(func=_cmd_run)
+
+    plan = sub.add_parser("plan", help="count the trials a run would use, and their cost")
+    plan.add_argument("suite")
+    plan.add_argument("--repeats", type=int, default=None)
+    plan.add_argument("--tag")
+    plan.add_argument("--prior", help="a saved run to estimate cost per trial from")
+    plan.set_defaults(func=_cmd_plan)
+
+    grade = sub.add_parser("grade", help="re-score a saved run with the suite's judge; no agent")
+    grade.add_argument("suite")
+    grade.add_argument("run")
+    grade.add_argument("--out", help="write the re-graded run as JSON")
+    grade.add_argument("--markdown")
+    grade.add_argument("-q", "--quiet", action="store_true")
+    grade.set_defaults(func=_cmd_grade)
+
+    lint = sub.add_parser("lint", help="static checks on a harness folder; no model")
+    lint.add_argument("path", help="harness folder or repo root")
+    lint.add_argument(
+        "--budget", type=int, default=2000, help="always-on token budget (default 2000)"
+    )
+    lint.add_argument("--strict", action="store_true", help="fail on warnings too")
+    lint.set_defaults(func=_cmd_lint)
 
     cmp = sub.add_parser("compare", help="compare a run to a baseline, noise-aware")
     cmp.add_argument("baseline")
     cmp.add_argument("current")
     cmp.add_argument("--alpha", type=float, default=0.05)
     cmp.add_argument("--strict", action="store_true", help="fail on any regressed case")
+    cmp.add_argument(
+        "--ablation",
+        action="store_true",
+        help="compare two arms (with vs without a skill): paired permutation test on "
+        "per-case pass rates, no cases set aside",
+    )
     cmp.add_argument("--markdown", help="write the markdown report here")
     cmp.add_argument("--json", help="write the comparison as JSON here")
     cmp.add_argument("-q", "--quiet", action="store_true")

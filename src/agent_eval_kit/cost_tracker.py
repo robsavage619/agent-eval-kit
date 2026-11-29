@@ -24,6 +24,11 @@ _UNSCOPED = "__unscoped__"
 _current_case: ContextVar[str | None] = ContextVar("agent_eval_kit_case", default=None)
 
 
+def current_case() -> str | None:
+    """The ``case_id#trial`` key of the trial running in this context, if any."""
+    return _current_case.get()
+
+
 class CostTracker:
     """Thread-safe token and cost accumulator with per-case attribution.
 

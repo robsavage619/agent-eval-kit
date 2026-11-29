@@ -47,6 +47,27 @@ Cases tagged `critical` follow a stricter rule: any drop in pass rate fails the 
 
 The report also gives the mean change in per-case score with a paired bootstrap interval. Miller notes the analytic paired standard error is usually enough; the bootstrap is kept because it is assumption-light and costs nothing at this size.
 
+## Ablations: comparing two arms
+
+`compare --ablation` answers a different question: does arm B (a harness with a skill) beat arm A (the same harness without it)? Setting aside cases that were flaky in the baseline is right for a regression gate, where the baseline is the trusted reference, and wrong here, where either arm may be flaky by nature. In the demo, six of the twelve cases are flaky in the arm without the skill, and they are exactly the cases the skill exists to fix.
+
+So the ablation test uses every paired case. For each case, d = (pass rate in B) - (pass rate in A), from its trials. Under the null that the arms are the same, each d is as likely to be positive as negative, so every pattern of signs is equally likely. The two-sided p-value is the share of sign patterns whose |sum of d| is at least the observed one (`paired_permutation_p`). It is exact (all 2^m patterns) when at most 16 differences are non-zero, and Monte Carlo with a fixed seed (20,000 draws, (hits + 1) / (draws + 1)) beyond that. Cases with d = 0 carry no information and drop out. With differences of only +1 and -1, which is what one trial per case gives, it is the exact sign test, the same as McNemar on the flip counts.
+
+The report gives the mean d with a paired bootstrap interval, then the per-tag and per-case breakdown. The breakdown is descriptive and not tested: it exists because a change that helps one kind of request and hurts another averages to a weak signal, and the lead deciding needs to see both halves. Testing a tag on its own (`aek run --tag fix` for both arms) is a second, planned comparison, and should be reported as one.
+
+## Grading agent sessions by outcome
+
+`OutcomeJudge` checks repo state, the check command's exit code, the transcript, and caps, by code. Its score is the share of named checks that held; a case passes only when all hold. Two rules keep it honest:
+
+- **Could not tell is not a pass.** A cap the CLI did not report (Codex reports no cost), or a `check` expectation with no check command, raises `JudgeError`. The trial is an error, outside every statistic, and the run fails on errors unless `--max-errors` allows them.
+- **Infrastructure is not the agent.** A CLI that produced no output and exited non-zero (not installed, not signed in) raises in the agent, so it is an error. A CLI that ran and then hit its turn cap, its budget or the timeout produced a result, and that result is graded like any other.
+
+## Cost and budgets
+
+For a `CLIAgent`, a trial's cost is what the CLI reports (`total_cost_usd` for Claude Code) plus anything recorded on the case's `CostTracker` scope. **Cost per passing trial** is total spend over passing trials: the price of one resolved task with the failures paid for too. Effort means (turns, tokens, seconds) are over trials that reported them; a value no trial reported shows as "not reported", never 0.
+
+`aek run` refuses a suite whose agent is a real CLI until `--max-trials` is stated, and refuses a plan larger than it. `--max-cost` stops starting trials once spend reaches it; trials not started are errors, so a run cut short cannot pass for a complete one. The check runs when a trial starts, so with concurrency c the run can overshoot by up to c trials' cost. Use concurrency 1 for a hard cap.
+
 ## Minimum detectable effect
 
 A "no detectable change" is only as strong as the comparison's power, so the report states two limits.
@@ -89,7 +110,12 @@ Judge errors (an exception or an unparseable reply) are excluded from the table 
 
 A judge's fingerprint is a short SHA-256 of its class name and configuration (prompts, thresholds, models, nested judges, argument rules), leaving out live objects like API clients. A golden set's fingerprint hashes its cases. Both are stored in every run, and `compare` warns when they differ, because a score that moved because the dataset or the judge changed is not a regression in the agent.
 
+A `CLIAgent` run also stores `agent.describe()`: the command, a hash of every harness file and of the fixture. `compare` lists the differences (`+` added, `-` removed, `~` edited), so an ablation report says exactly what changed between the arms.
+
 ## References
+
+- Anthropic (2026). *Demystifying evals for AI agents.* anthropic.com/engineering/demystifying-evals-for-ai-agents.
+- Good, P. (2005). *Permutation, Parametric, and Bootstrap Tests of Hypotheses.* Springer. (Sign-flip tests for paired data.)
 
 - Miller, E. (2024). *Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations.* arXiv:2411.00640.
 - Yao, S. et al. (2024). *tau-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains.* arXiv:2406.12045.

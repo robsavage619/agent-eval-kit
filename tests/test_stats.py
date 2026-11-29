@@ -1,8 +1,16 @@
 from __future__ import annotations
 
+import math
+
 import pytest
 
-from agent_eval_kit.stats import bootstrap_mean_ci, cohen_kappa, mcnemar_exact, wilson_interval
+from agent_eval_kit.stats import (
+    bootstrap_mean_ci,
+    cohen_kappa,
+    mcnemar_exact,
+    paired_permutation_p,
+    wilson_interval,
+)
 
 
 def test_wilson_matches_reference_values():
@@ -83,3 +91,19 @@ def test_power_formulas_are_inverse():
     assert mde <= 0.05 < min_detectable_effect(n - 1, 0.0, 0.09, 0.09)
     # More trials per case shrink the noise term and the cases needed.
     assert cases_needed(0.05, 0.0, 0.09, 0.09, trials_a=5, trials_b=5) < n
+
+
+def test_paired_permutation_reduces_to_sign_test():
+    # +1/-1 differences: the exact sign test, the same as McNemar on the counts
+    assert paired_permutation_p([1] * 6) == pytest.approx(mcnemar_exact(6, 0))
+    assert paired_permutation_p([1] * 5) == pytest.approx(0.0625)
+    assert paired_permutation_p([1, 1, 1, -1, 0, 0]) == pytest.approx(mcnemar_exact(3, 1))
+    assert paired_permutation_p([0, 0]) == 1.0
+
+
+def test_paired_permutation_weighs_size_and_monte_carlo_agrees():
+    # 2^4 patterns of [0.6, 0.2, 0.2, -0.2]: |sum| >= 0.8 in 8 of 16 (4 per sign)
+    assert paired_permutation_p([0.6, 0.2, 0.2, -0.2]) == pytest.approx(8 / 16)
+    diffs = [0.2] * 14 + [-0.2] * 4  # 18 non-zero: Monte Carlo path
+    exact_tail = sum(math.comb(18, k) for k in range(0, 5)) * 2 / 2**18
+    assert paired_permutation_p(diffs) == pytest.approx(exact_tail, abs=0.005)

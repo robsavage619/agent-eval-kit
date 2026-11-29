@@ -72,6 +72,36 @@ def bootstrap_mean_ci(
     return (lo, hi)
 
 
+_EXACT_MAX = 16
+
+
+def paired_permutation_p(diffs: Sequence[float], iters: int = 20_000, seed: int = 0) -> float:
+    """Two-sided sign-flip permutation p-value for a mean paired difference of 0.
+
+    Under the null that the two arms are the same, each case's difference is
+    as likely to be positive as negative, so every pattern of signs is
+    equally likely. Exact (all 2^m sign patterns) when at most 16 differences
+    are non-zero, Monte Carlo with a fixed seed beyond that. With differences
+    of only +1 and -1 it reduces to the exact sign test.
+    """
+    nonzero = [d for d in diffs if d != 0]
+    m = len(nonzero)
+    if m == 0:
+        return 1.0
+    observed = abs(sum(nonzero)) - 1e-12
+    if m <= _EXACT_MAX:
+        hits = 0
+        for mask in range(1 << m):
+            total = sum(-d if mask >> i & 1 else d for i, d in enumerate(nonzero))
+            hits += abs(total) >= observed
+        return hits / (1 << m)
+    rng = random.Random(seed)
+    hits = sum(
+        abs(sum(d if rng.random() < 0.5 else -d for d in nonzero)) >= observed for _ in range(iters)
+    )
+    return (hits + 1) / (iters + 1)
+
+
 def cohen_kappa(tp: int, fp: int, fn: int, tn: int) -> float:
     """Cohen's kappa for a 2x2 agreement table (judge vs human).
 

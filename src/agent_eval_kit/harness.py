@@ -83,6 +83,9 @@ class RunSpec(BaseModel):
     judge_config: dict[str, Any] = Field(default_factory=dict)
     git_sha: str = ""
     kit_version: str = ""
+    agent: dict[str, Any] = Field(default_factory=dict)
+    """``agent.describe()`` when the agent has one: for a ``CLIAgent``, the
+    command, the harness file manifest and the fixture hash."""
 
 
 class TagStats(BaseModel):
@@ -211,6 +214,29 @@ class EvalRun(BaseModel):
             out.append(TagStats(tag=tag, n_cases=len(group), pass_rate=rate, ci=ci))
         return out
 
+    def effort(self) -> dict[str, float | None]:
+        """What the trials cost, for agents that report it (a ``CLIAgent``).
+
+        ``cost_per_pass`` is total spend over passing trials: the price of one
+        resolved task, failures included. Values a CLI did not report are None.
+        """
+        ok = [r for r in self.results if r.error is None]
+        passes = sum(r.passed for r in ok)
+
+        def mean(values: list[float]) -> float | None:
+            return sum(values) / len(values) if values else None
+
+        turns = [r.actual["turns"] for r in ok if isinstance(r.actual.get("turns"), int)]
+        tokens = [float(sum(r.actual["usage"].values())) for r in ok if r.actual.get("usage")]
+        seconds = [r.actual["seconds"] for r in ok if isinstance(r.actual.get("seconds"), float)]
+        return {
+            "cost_per_trial": self.total_cost_usd / len(ok) if ok else None,
+            "cost_per_pass": self.total_cost_usd / passes if passes else None,
+            "mean_turns": mean([float(t) for t in turns]),
+            "mean_tokens": mean(tokens),
+            "mean_seconds": mean(seconds),
+        }
+
     def summary(self, case_id: str) -> CaseSummary | None:
         return next((c for c in self.cases if c.case_id == case_id), None)
 
@@ -278,6 +304,58 @@ def _git_sha() -> str:
     return out.stdout.strip() if out.returncode == 0 else ""
 
 
+def _describe_agent(agent: Any) -> dict[str, Any]:
+    describe = getattr(agent, "describe", None)
+    out = describe() if callable(describe) else None
+    return out if isinstance(out, dict) else {}
+
+
+def _not_run(case: Case, trial: int, reason: str) -> EvalResult:
+    return EvalResult(
+        case_id=case.id,
+        trial=trial,
+        passed=False,
+        score=0.0,
+        actual={},
+        expected=case.expected,
+        latency_ms=0.0,
+        cost_usd=0.0,
+        judge_reason=reason,
+        error=reason,
+        tags=case.tags,
+        cluster=case.cluster,
+    )
+
+
+async def regrade(run: EvalRun, judge: Judge, concurrency: int = 8) -> EvalRun:
+    """Score a saved run's outputs again with a different judge. No agent runs.
+
+    Record once, grade many: changing a grader should never cost a rerun.
+    Trials where the agent errored stay errors.
+    """
+    sem = asyncio.Semaphore(concurrency)
+
+    async def one(r: EvalResult) -> EvalResult:
+        if r.error and r.error.startswith(("agent raised", "not run")):
+            return r
+        async with sem:
+            try:
+                score, passed, reason = await judge.evaluate(r.expected, r.actual)
+                error = None
+            except Exception as exc:  # a broken judge is visible, never a silent pass
+                error = f"judge raised {type(exc).__name__}: {exc}"
+                score, passed, reason = 0.0, False, error
+        return r.model_copy(
+            update={"score": score, "passed": passed, "judge_reason": reason, "error": error}
+        )
+
+    results = await asyncio.gather(*(one(r) for r in run.results))
+    spec = run.spec.model_copy(
+        update={"judge": judge.fingerprint(), "judge_config": judge.describe()}
+    )
+    return EvalRun.from_results(list(results), repeats=run.repeats, name=run.name, spec=spec)
+
+
 AgentFn = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
 
 
@@ -308,6 +386,9 @@ async def _run_one(
         else:
             score, passed, reason = 0.0, False, error
         cost = tracker.pop_cost(key)
+        reported = actual.get("cost_usd")
+        if isinstance(reported, int | float):  # a CLI agent reports its own spend
+            cost += float(reported)
 
     return EvalResult(
         case_id=case.id,
@@ -333,11 +414,16 @@ async def run_evals(
     concurrency: int = 4,
     repeats: int = 1,
     name: str = "",
+    max_cost_usd: float | None = None,
 ) -> EvalRun:
     """Run every case ``repeats`` times and score each trial with ``judge``.
 
     Use ``repeats`` > 1 for anything with a model in the loop. One trial tells
     you whether a case can pass; several tell you whether it reliably does.
+
+    With ``max_cost_usd``, no new trial starts once the spend so far reaches
+    it. Trials not started are recorded as errors, so a run cut short by its
+    budget can never pass for a complete one.
     """
     from . import __version__
 
@@ -346,9 +432,18 @@ async def run_evals(
     tracker = tracker or CostTracker()
     sem = asyncio.Semaphore(concurrency)
 
+    spent = 0.0
+
     async def bounded(case: Case, trial: int) -> EvalResult:
+        nonlocal spent
         async with sem:
-            return await _run_one(case, trial, agent, judge, tracker)
+            # ponytail: checked at start, so concurrent trials can overshoot by
+            # up to `concurrency` trials' cost; use concurrency=1 for a hard cap.
+            if max_cost_usd is not None and spent >= max_cost_usd:
+                return _not_run(case, trial, f"not run: budget of ${max_cost_usd:.2f} spent")
+            result = await _run_one(case, trial, agent, judge, tracker)
+            spent += result.cost_usd
+            return result
 
     jobs = [bounded(c, t) for c in golden_set for t in range(repeats)]
     results = await asyncio.gather(*jobs)
@@ -358,5 +453,6 @@ async def run_evals(
         judge_config=judge.describe(),
         git_sha=_git_sha(),
         kit_version=__version__,
+        agent=_describe_agent(agent),
     )
     return EvalRun.from_results(list(results), repeats=repeats, name=name, spec=spec)

@@ -33,6 +33,22 @@ inputs:
     description: Fail on any regressed case instead of only on a detectable regression.
     required: false
     default: "false"
+  max-trials:
+    description: Refuse to start if the suite plans more trials than this. Required by `aek run` for suites whose agent is a real CLI (CLIAgent).
+    required: false
+    default: ""
+  max-cost:
+    description: Start no new trial once this many USD are spent. Trials not started are reported as errors.
+    required: false
+    default: ""
+  ablation:
+    description: Compare as an ablation (paired permutation test on per-case pass rates) instead of a regression gate.
+    required: false
+    default: "false"
+  harness:
+    description: Optional harness folder to lint (`aek lint`) before any trial runs. A lint error fails the job without spending anything.
+    required: false
+    default: ""
   python-version:
     description: Python version to set up.
     required: false
@@ -67,6 +83,13 @@ runs:
         ${{ inputs.install }}
         pip install "${{ github.action_path }}"
 
+    - name: Lint harness
+      if: inputs.harness != ''
+      shell: bash
+      env:
+        AEK_HARNESS: ${{ inputs.harness }}
+      run: aek lint "$AEK_HARNESS"
+
     - name: Run evals
       id: run
       shell: bash
@@ -76,10 +99,14 @@ runs:
         AEK_MIN: ${{ inputs.min-pass-rate }}
         AEK_GATE_ON: ${{ inputs.gate-on }}
         AEK_MAX_ERRORS: ${{ inputs.max-errors }}
+        AEK_MAX_TRIALS: ${{ inputs.max-trials }}
+        AEK_MAX_COST: ${{ inputs.max-cost }}
       run: |
         mkdir -p .aek
         args=(run "$AEK_SUITE" --out .aek/current.json --markdown .aek/run.md --max-errors "$AEK_MAX_ERRORS" -q)
         if [ -n "$AEK_REPEATS" ]; then args+=(--repeats "$AEK_REPEATS"); fi
+        if [ -n "$AEK_MAX_TRIALS" ]; then args+=(--max-trials "$AEK_MAX_TRIALS"); fi
+        if [ -n "$AEK_MAX_COST" ]; then args+=(--max-cost "$AEK_MAX_COST"); fi
         if [ -n "$AEK_MIN" ]; then args+=(--min-pass-rate "$AEK_MIN" --gate-on "$AEK_GATE_ON"); fi
         set +e; aek "${args[@]}"; code=$?; set -e
         echo "exit_code=$code" >> "$GITHUB_OUTPUT"
@@ -97,6 +124,7 @@ runs:
       env:
         AEK_BASELINE: ${{ inputs.baseline }}
         AEK_STRICT: ${{ inputs.strict }}
+        AEK_ABLATION: ${{ inputs.ablation }}
       run: |
         if [ ! -f .aek/current.json ]; then
           echo "verdict=none" >> "$GITHUB_OUTPUT"
@@ -113,6 +141,7 @@ runs:
         fi
         args=(compare "$AEK_BASELINE" .aek/current.json --markdown .aek/compare.md --json .aek/compare.json -q)
         if [ "$AEK_STRICT" = "true" ]; then args+=(--strict); fi
+        if [ "$AEK_ABLATION" = "true" ]; then args+=(--ablation); fi
         set +e; aek "${args[@]}"; code=$?; set -e
         echo "exit_code=$code" >> "$GITHUB_OUTPUT"
         python -c "import json;print('verdict=' + json.load(open('.aek/compare.json'))['verdict'])" >> "$GITHUB_OUTPUT"

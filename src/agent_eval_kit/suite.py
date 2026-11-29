@@ -27,7 +27,23 @@ class Suite:
     repeats: int = 1
     tracker: CostTracker = field(default_factory=CostTracker)
 
-    async def run(self, repeats: int | None = None, tag: str | None = None) -> EvalRun:
+    @property
+    def spends(self) -> bool:
+        """True when the agent is a real CLI, so the CLI asks for a budget first."""
+        from .cli_agent import CLIAgent
+
+        return isinstance(self.agent, CLIAgent)
+
+    def planned_trials(self, repeats: int | None = None, tag: str | None = None) -> int:
+        golden = self.golden_set.filter(tag) if tag else self.golden_set
+        return len(golden) * (repeats or self.repeats)
+
+    async def run(
+        self,
+        repeats: int | None = None,
+        tag: str | None = None,
+        max_cost_usd: float | None = None,
+    ) -> EvalRun:
         golden = self.golden_set.filter(tag) if tag else self.golden_set
         return await run_evals(
             golden,
@@ -37,6 +53,7 @@ class Suite:
             concurrency=self.concurrency,
             repeats=repeats or self.repeats,
             name=self.name,
+            max_cost_usd=max_cost_usd,
         )
 
 
