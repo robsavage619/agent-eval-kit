@@ -39,6 +39,8 @@ packages = ["src/agent_eval_kit"]
 
 [tool.ruff]
 line-length = 100
+# Fixtures are the repos agents work on: deliberately imperfect, never auto-formatted.
+extend-exclude = ["examples/*/fixture"]
 target-version = "py312"
 
 [tool.ruff.lint]

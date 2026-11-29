@@ -1,0 +1,4 @@
+{"id": "hooks_run", "input": {"prompt": "Read README.md and tell me its first line."}, "expected": {"files_changed": [".aek_hook_session_start", ".aek_hook_post_tool_use"], "final_matches": "(?i)smoke"}, "tags": ["hooks"]}
+{"id": "mcp_tool_call", "input": {"prompt": "Call the shop_motto tool and tell me exactly what it returns."}, "expected": {"final_contains": ["MOTTO-7391"]}, "tags": ["mcp"]}
+{"id": "follow_up_same_session", "input": {"prompt": "Remember the code word HERON-41. Reply with just OK.", "follow_ups": ["What code word did I ask you to remember?"]}, "expected": {"final_contains": ["HERON-41"]}, "tags": ["follow-up"]}
+{"id": "git_baseline", "input": {"prompt": "Run git log --oneline and tell me the commit message of the only commit."}, "expected": {"final_matches": "(?i)baseline"}, "tags": ["git"]}

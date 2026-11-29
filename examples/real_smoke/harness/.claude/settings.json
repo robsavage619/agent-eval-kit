@@ -1,0 +1,6 @@
+{
+  "hooks": {
+    "SessionStart": [{"hooks": [{"type": "command", "command": "touch .aek_hook_session_start"}]}],
+    "PostToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "touch .aek_hook_post_tool_use"}]}]
+  }
+}
