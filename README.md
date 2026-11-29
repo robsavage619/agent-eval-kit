@@ -319,7 +319,17 @@ Every command exits 2, with a one-line message, when it is used wrongly (a missi
 
 ## How this was built
 
-I built this with Claude Code. I chose the statistics, the design rule (a result has to say how far to trust itself), and what the demo should show. Claude wrote most of the code and prose, and the commit trailers say so. Tests, ruff, and pyright run in CI with no API key. An independent review pass found real bugs before the 0.2.0 release, such as errors being counted as failures, and they were fixed. The numbers in this README come from the included example in `examples/support_agent`, so you can reproduce them.
+I built this with Claude Code. I chose the statistics, the design rule (a result has to say how far to trust itself), and what the demos should show. Claude wrote most of the code and prose, and the commit trailers say so. Tests, ruff, and pyright run in CI with no API key. An independent review pass found real bugs before the 0.2.0 release, such as errors being counted as failures, and they were fixed.
+
+For 0.3.0 I wanted evals of the whole harness a team runs, where 0.2.0 tested a function around a model call. I pointed Claude at the environment checks in my team agent kit (a private repo): checks that cost nothing before probes before full sessions, a budget stated before any run, saved runs graded more than once, and fields marked critical. Claude then read current practice at the source:
+
+- Anthropic, [*Demystifying evals for AI agents*](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) (January 2026), for the vocabulary (task, trial, transcript, outcome), grading outcomes rather than paths, and a clean state for every trial.
+- The Agent Skills [guide to evaluating skills](https://agentskills.io/skill-creation/evaluating-skills), for with-skill and without-skill runs on the same cases. The frontmatter rules `aek lint` enforces come from the [Agent Skills specification](https://agentskills.io).
+- Claude Code, [*Run Claude Code programmatically*](https://code.claude.com/docs/en/headless), and OpenAI's [Codex non-interactive mode docs](https://developers.openai.com/codex/noninteractive), for the headless flags and event formats `CLIAgent` uses. Both were read on 2026-11-29, and the Claude flags were also checked against `claude --help` for version 2.1.316.
+
+The statistics and the rest of the sources are in [Where the ideas come from](#where-the-ideas-come-from) and [docs/methods.md](docs/methods.md).
+
+During the 0.3.0 work, one run of the harness demo cases through real Claude Code caught a grader bug the simulated agent never would have. The numbers in this README come from the included examples in [`examples/support_agent`](examples/support_agent) and [`examples/harness_demo`](examples/harness_demo), so you can reproduce them. The one exception is that real Claude Code run, which is dated and marked as such.
 
 ## Development
 
