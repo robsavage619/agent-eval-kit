@@ -189,7 +189,7 @@ def test_lint_flags_rival_descriptions(tmp_path):
     _skill(tmp_path, "cost-jump", "name: cost-jump\ndescription: explain a cloud cost spike jump")
     _skill(tmp_path, "cost-spike", "name: cost-spike\ndescription: explain cloud cost spike jump")
     rep = lint_harness(tmp_path)
-    assert any("overlaps" in f.message for f in rep.findings)
+    assert any("shares most of its words" in f.message for f in rep.findings)
 
 
 def _demo_agent(h: Harness) -> CLIAgent:
@@ -291,3 +291,65 @@ async def test_ablation_uses_every_paired_case():
     assert abl.mode == "ablation" and abl.pass_rate_delta > 0
     assert abl.pass_rate_p == reg.pass_rate_p  # same numbers, different verdict rule
     assert "+ .claude/skills/fix-failing-test/SKILL.md" in abl.agent_changes
+
+
+async def test_timeout_is_a_failed_trial_and_stops_child_processes(tmp_path):
+    marker = tmp_path / "child_alive"
+    child = f"import time; time.sleep(1.5); open({str(marker)!r}, 'w').close()"
+    parent = (
+        "import subprocess, sys, time; "
+        f"subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(30)"
+    )
+    agent = CLIAgent(command=[sys.executable, "-c", parent, "{prompt}"], timeout=0.5)
+    golden = GoldenSet([Case(id="a", input={"prompt": "hi"}, expected={"stop_reason": "success"})])
+    run = await run_evals(golden, agent, OutcomeJudge())
+    r = run.results[0]
+    assert r.error is None and not r.passed  # a result, graded, not an error
+    assert r.actual["stop_reason"] == "timeout"
+    import asyncio
+
+    await asyncio.sleep(1.6)
+    assert not marker.exists()  # the grandchild died with the process group
+
+
+async def test_output_in_the_wrong_format_is_an_error_not_a_failure():
+    # e.g. the CLI printed "Not logged in", or --output-format was left off
+    agent = CLIAgent(
+        command=[sys.executable, "-c", "print('Not logged in')", "{prompt}"], format="claude"
+    )
+    golden = GoldenSet([Case(id="a", input={"prompt": "hi"}, expected={"final_contains": "x"})])
+    run = await run_evals(golden, agent, OutcomeJudge())
+    assert run.n_errors == 1 and "no claude events" in (run.results[0].error or "")
+
+
+async def test_text_agent_cannot_vouch_for_skills_or_commands():
+    actual = {"format": "text", "final": "done", "skills": [], "commands": []}
+    judge = OutcomeJudge()
+    for blind in ({"skills_not": "*"}, {"commands_not": ["git push"]}, {"tools_not": ["Bash"]}):
+        with pytest.raises(JudgeError):
+            await judge.evaluate(blind, actual)
+    assert (await judge.evaluate({"final_contains": "done"}, actual))[1]
+
+
+def test_harness_install_keeps_hook_scripts_executable(tmp_path):
+    src = tmp_path / "h"
+    (src / ".claude" / "hooks").mkdir(parents=True)
+    hook = src / ".claude" / "hooks" / "guard.sh"
+    hook.write_text("#!/bin/sh\nexit 0\n")
+    hook.chmod(0o755)
+    ws = make_workspace(None, Harness.from_dir(src))
+    assert (ws / ".claude" / "hooks" / "guard.sh").stat().st_mode & 0o111
+
+
+def test_max_cost_that_cannot_be_enforced_says_so(tmp_path, capsys):
+    suite = tmp_path / "evals.py"
+    suite.write_text(
+        "from agent_eval_kit import GoldenSet, Suite\n"
+        "from agent_eval_kit.golden_set import Case\n"
+        "from agent_eval_kit.judges import ExactMatchJudge\n"
+        "async def agent(i):\n    return {'x': 1}\n"
+        "suite = Suite('s', GoldenSet([Case(id='a', input={}, expected={'x': 1})]), agent,\n"
+        "              ExactMatchJudge(keys=['x']))\n"
+    )
+    assert main(["run", str(suite), "--max-cost", "1", "-q"]) == 0
+    assert "--max-cost was not enforced" in capsys.readouterr().err

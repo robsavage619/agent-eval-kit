@@ -8,14 +8,18 @@ what can be decided from the page:
   ``name`` 1-64 lowercase letters, digits and single hyphens, equal to its
   folder; ``description`` 1-1024 characters
 - two skills with the same name (one folder copied into two skill dirs)
-- two skill descriptions so alike that both may claim the same request
+- two skill descriptions that share most of their words (a word-overlap
+  heuristic: it finds copies and near copies, not skills that mean the same
+  thing in different words; only a run shows which skill the agent picks)
 - a relative link in a contract or skill that points at nothing
 - a JSON config (``.mcp.json``, ``settings.json``) that does not parse
 - an always-on layer over budget: the contract plus every skill's name and
   description is loaded into every session, and every engineer pays for it in
   every session
 
-Token counts are estimated at four characters per token.
+Token counts are estimated at four characters per token, and every contract
+file found is counted, though one tool reads only some of them (Claude Code
+reads ``CLAUDE.md``, Codex ``AGENTS.md``). Read the total as an upper bound.
 """
 
 from __future__ import annotations
@@ -192,7 +196,7 @@ def lint_harness(
                 add(
                     "warning",
                     descriptions[b][0],
-                    f"description overlaps {a!r}; both may claim the same request",
+                    f"description shares most of its words with {a!r}; check which one the agent picks",
                 )
 
     for path in texts:

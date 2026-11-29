@@ -20,11 +20,13 @@ timeout is a *result*: it fails its checks like any other wrong answer.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
 import re
 import shutil
+import signal
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -88,8 +90,10 @@ class CLIAgent:
         """Claude Code in print mode, emitting stream-json.
 
         Project files in the workspace (``CLAUDE.md``, ``.claude/skills``,
-        ``.claude/settings.json`` hooks, ``.mcp.json``) are live in ``-p`` mode,
-        so the harness really runs, hooks included. With
+        ``.claude/settings.json`` hooks, ``.mcp.json``) are read in ``-p`` mode
+        per the Claude Code docs. A real run (2026-11-29) confirmed the contract
+        and skills load; hooks and project MCP servers have not been exercised
+        here, so check ``loaded`` for the MCP servers a session started. With
         ``isolate_user_config`` the session loads project and local settings
         only (``--setting-sources project,local``), so an engineer's personal
         skills and settings stay out of the eval (checked 2026-11-29); Claude
@@ -129,7 +133,9 @@ class CLIAgent:
         ``AGENTS.md`` but does not load project config or project MCP servers.
         ``--ephemeral`` keeps session files off disk; ``--ignore-user-config``
         skips ``$CODEX_HOME/config.toml``. Flags from
-        developers.openai.com/codex/noninteractive, read 2026-11-29.
+        developers.openai.com/codex/noninteractive, read 2026-11-29. This
+        preset has not been run against a real Codex install: the parser is
+        tested on the documented sample stream only.
         """
         cmd = ["codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check"]
         cmd += ["--sandbox", sandbox]
@@ -184,6 +190,13 @@ class CLIAgent:
                 f"{argv[0]} exited {code} with no output: {stderr.strip()[-300:] or 'no stderr'}"
             )
         transcript = PARSERS[self.format](stdout)
+        if self.format != "text" and transcript.events == 0 and not timed_out:
+            # Not a failed answer: the eval is misconfigured or the CLI printed
+            # an error (not signed in, missing --output-format flag).
+            raise RuntimeError(
+                f"{argv[0]} printed no {self.format} events (exit {code}): "
+                f"{(stdout.strip() or stderr.strip())[-300:]}"
+            )
         if timed_out:
             transcript.stop_reason = "timeout"
         diff = changes(before, snapshot(workspace))
@@ -199,6 +212,7 @@ class CLIAgent:
             }
 
         actual: dict[str, Any] = {
+            "format": self.format,
             "final": transcript.final,
             "trajectory": [s.model_dump() for s in transcript.steps],
             "skills": transcript.skills,
@@ -237,11 +251,13 @@ async def _exec(
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,  # own process group, so a timeout stops its children too
     )
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError:
-        proc.kill()
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
         out, err = await proc.communicate()
         return out.decode(errors="replace"), err.decode(errors="replace"), None, True
     return out.decode(errors="replace"), err.decode(errors="replace"), proc.returncode, False

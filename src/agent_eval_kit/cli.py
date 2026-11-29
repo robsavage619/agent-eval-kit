@@ -64,6 +64,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if not args.quiet:
         print(md)
 
+    if args.max_cost is not None and run.total_cost_usd == 0 and run.results:
+        print(
+            "WARNING: --max-cost was not enforced: no trial reported a cost "
+            "(Codex and plain-text CLIs report none). --max-trials is the only cap that held.",
+            file=sys.stderr,
+        )
     if run.n_errors > args.max_errors:
         print(
             f"FAIL: {run.n_errors} trial(s) errored (agent or judge raised); "

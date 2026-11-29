@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 386" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Pass rate by tag with and without the skill">
 <title>Pass rate by tag with and without the skill</title>
 <text x="24.0" y="28.0" font-size="16" fill="#f0f6fc" font-weight="600">Does the fix-failing-test skill earn its place?</text>
-<text x="24.0" y="48.0" font-size="12.5" fill="#9198a1" >Same 12 cases, 5 trials each, harness with and without the skill.</text>
+<text x="24.0" y="48.0" font-size="12.5" fill="#9198a1" >Simulated agent. Same 12 cases, 5 trials each, harness with and without the skill.</text>
 <circle cx="416" cy="70" r="5" fill="#d95926"/>
 <text x="426.0" y="74.0" font-size="12" fill="#f0f6fc" >without skill</text>
 <circle cx="528" cy="70" r="5" fill="#3987e5"/>
@@ -45,6 +45,6 @@
 <circle cx="630.0" cy="288" r="6" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
 <circle cx="630.0" cy="288" r="6" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
 <text x="652.0" y="293.0" font-size="13.5" fill="#f0f6fc" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">+0.0 pts</text>
-<text x="24.0" y="356.0" font-size="12" fill="#9198a1" >Overall +10.0 pts, 95% CI -1.7 to +21.7, permutation p = 0.23: real on fixes, not yet proven overall.</text>
-<text x="24.0" y="374.0" font-size="12" fill="#9198a1" >Cost per passing trial $0.0178 without, $0.0213 with.</text>
+<text x="24.0" y="356.0" font-size="12" fill="#9198a1" >Overall +10.0 pts, 95% CI -1.7 to +21.7, permutation p = 0.23: within noise at 12 cases.</text>
+<text x="24.0" y="374.0" font-size="12" fill="#9198a1" >Per-tag rows are a breakdown, not a test. Cost per passing trial $0.0178 without, $0.0213 with.</text>
 </svg>

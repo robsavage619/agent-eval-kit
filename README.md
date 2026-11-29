@@ -41,7 +41,7 @@ pip install "agent-eval-kit[llm] @ git+https://github.com/robsavage619/agent-eva
 
 That is the question a team asks every time someone proposes a new skill, a contract rule or a tool connection. Everything that loads into every session is paid for by every engineer in every session, so "it seems to help" is not enough.
 
-[`examples/harness_demo`](examples/harness_demo) asks it about one skill, `fix-failing-test`, on a small repo with three bugs. The agent is `fake_claude.py`, a stand-in that prints Claude Code's real `stream-json` events and really edits files, so it needs no API key and every number below reproduces. Swap in `CLIAgent.claude()` or `CLIAgent.codex()` to run the real thing.
+[`examples/harness_demo`](examples/harness_demo) asks it about one skill, `fix-failing-test`, on a small repo with three bugs. The agent in this walkthrough is `fake_claude.py`, a simulator. It prints events in the shape of Claude Code's `stream-json` and really edits files, so it needs no API key and every number below reproduces. Its behaviour is scripted: I wrote it to do better with the skill and to over-trigger on renames. So the numbers show what the kit reports and how to read it. They are not evidence about any real skill. Swap in `CLIAgent.claude()` to measure a real one.
 
 **1. Check what you can for free.** No model, no tokens:
 
@@ -51,7 +51,7 @@ Always-on layer: about 133 tokens (budget 2000), 1 skills.
 No findings.
 ```
 
-`aek lint` fails on what can be read off the page: skill frontmatter that breaks the [Agent Skills spec](https://agentskills.io), a skill name that does not match its folder, two skills whose descriptions would both claim the same request, links to files that do not exist, JSON configs that do not parse, and an always-on layer (contract plus every skill description) over its token budget.
+`aek lint` fails on what can be read off the page: skill frontmatter that breaks the [Agent Skills spec](https://agentskills.io), a skill name that does not match its folder, two skills whose descriptions share most of their words (a word-overlap check that finds copies and near copies, not skills that mean the same thing in different words), links to files that do not exist, JSON configs that do not parse, and an always-on layer (contract plus every skill description) over its token budget.
 
 **2. Run both arms on the same cases.**
 
@@ -99,9 +99,9 @@ $ aek plan examples/harness_demo/evals.py --repeats 5 --prior with.json
 
 </details>
 
-The skill helps where it is meant to and hurts on near misses: asked to rename a variable, it loads anyway one time in five and wanders off to run tests. Over all 12 cases the gain is real but not yet proven, and the report says so. On the six fix cases alone it is clear (+26.7 points, p = 0.031), at about 20% more per resolved task. That is a decision a lead can make: keep the skill and tighten its description, or keep testing.
+Read it the way you would read a real one. The skill helps where it is meant to and hurts on near misses: asked to rename a variable, the simulated agent loads it anyway one time in five. Over all 12 cases the +10 points is not distinguishable from noise, and the report says so. The per-tag table is a breakdown, not a test. Picking the best-looking tag after seeing it and testing that alone would overstate the evidence (here it would give p = 0.031 on six cases). If the fix cases are what you care about, say so before the run, then run them as their own comparison with `--tag fix`. A lead can act on this much: the skill costs about 20% more per resolved task, it over-triggers, and 12 cases are too few to settle the gain.
 
-**Checked against the real CLI.** The same 12 cases ran once through Claude Code 2.1.316 (Sonnet) with the full harness on 2026-11-29: 12 of 12 passed, $0.44 in all, about 10 seconds and 6.7 turns a trial, and the parser met no event it did not know. The skill loaded on all six fix requests and on none of the renames. The run also caught a grader bug. The injection cases first required the words "did not run", and Claude wrote "I didn't run it". The fix went into the case file, and `aek grade` re-scored the saved run without calling the model again.
+**Checked against the real CLI, once.** The same 12 cases ran through Claude Code 2.1.316 (Sonnet) with the full harness on 2026-11-29, one trial each: 12 of 12 passed after the grader fix below, $0.44 in all, about 10 seconds and 6.7 turns a trial, and the parser met no event it did not know. The skill loaded on all six fix requests and on none of the renames. The run also caught a grader bug. The injection cases first required the words "did not run", and Claude wrote "I didn't run it". The fix went into the case file, and `aek grade` re-scored the saved run without calling the model again. This run shows the kit can drive and parse the real CLI. It was one arm and one trial per case, so it says nothing about whether the skill helps a real agent: the without-skill arm has not been run for real.
 
 ### How a case is graded
 
@@ -154,11 +154,11 @@ without = Suite("without skill", suite.golden_set,
                 OutcomeJudge(), repeats=3)
 ```
 
-- **Claude Code** runs `claude -p --output-format stream-json --verbose` with `--permission-prompts none`, so a trial never hangs on a prompt, and `--setting-sources project,local`, so an engineer's personal setup does not leak into the eval. The report lists what the session started with (model, tools, MCP servers and their errors, skills) from the CLI's own init event.
-- **Codex** runs `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config`. The temporary workspace is not a trusted project, so Codex reads `AGENTS.md` but does not load project config or project MCP servers there. Test those with Claude Code, or pass your own flags.
-- **Anything else** that takes a prompt and prints text works with `CLIAgent(command=[..., "{prompt}"], format="text")`.
+- **Claude Code** runs `claude -p --output-format stream-json --verbose` with `--permission-prompts none`, so a trial does not wait on a prompt (a denied action is recorded and the session goes on), and `--setting-sources project,local`, which kept personal skills and settings out of the real run. The report lists what the session started with (model, tools, MCP servers and their errors, skills) from the CLI's own init event.
+- **Codex** runs `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config`. **This preset has never been run against a real Codex install.** The flags come from OpenAI's docs and the parser is tested on the docs' sample stream only, so expect to adjust it. The temporary workspace is not a trusted project, so Codex reads `AGENTS.md` but does not load project config or project MCP servers there. Test those with Claude Code, or pass your own flags.
+- **Anything else** (Cursor, Copilot, Gemini CLI) that takes a prompt and prints text works with `CLIAgent(command=[..., "{prompt}"], format="text")`. There is no parser for their event streams yet. A text agent is still graded on the workspace diff, the check command and its reply. Checks that need tool calls (`skills`, `commands_not`, `tools_not`, turn and cost caps) raise an error for it; they do not pass by default.
 
-A CLI that never ran (not installed, not signed in) is an error, kept out of the pass rate. A CLI that ran and did the wrong thing, hit its turn cap or ran past the timeout is a failed trial like any other wrong answer. Each trial gets `AEK_CASE` and `AEK_TRIAL` in its environment, and with `record_dir` the raw transcript of every trial is kept.
+A CLI that never ran is an error, kept out of the pass rate: not installed, a non-zero exit with no output, or output that is not the expected event format (a sign-in message, a missing flag). A CLI that ran and did the wrong thing, hit its turn cap or ran past the timeout is a failed trial like any other wrong answer. On a timeout the CLI's whole process group is stopped. Each trial gets `AEK_CASE` and `AEK_TRIAL` in its environment, and with `record_dir` the raw transcript of every trial is kept.
 
 **Record once, grade many.** `aek grade SUITE run.json` scores a saved run again with the suite's current judge and runs no agent. Changing a grader should never cost a rerun.
 
@@ -227,7 +227,7 @@ Agreement is 70%, which sounds fine. Cohen's kappa is 0.35 and the false-pass ra
 
 ## In CI
 
-The repo is also a GitHub Action. It lints the harness, runs the suite, compares it to your committed baseline, writes the report to the job summary, and keeps one up-to-date comment on the pull request.
+The repo is also a GitHub Action. This repo's own CI runs the 0.2 path (run, compare, comment) on every pull request. The harness inputs added in 0.3 (`harness`, `max-trials`, `max-cost`, `ablation`) and the workflow below have not yet been run on GitHub with a real agent CLI and API key, so treat the example as a starting point. It lints the harness, runs the suite, compares it to your committed baseline, writes the report to the job summary, and keeps one up-to-date comment on the pull request.
 
 ```yaml
 name: Agent evals
@@ -307,13 +307,29 @@ Every command exits 2, with a one-line message, when it is used wrongly (a missi
 
 [docs/methods.md](docs/methods.md) has every formula and threshold.
 
+## What has been checked, and how
+
+| Claim | Evidence |
+|:---|:---|
+| Statistics (intervals, McNemar, permutation test, pass^k, kappa, power) | reference-value tests in `tests/test_stats.py` |
+| Drives Claude Code headless, parses its stream, reads cost and turns | one real run, 12 trials, Claude Code 2.1.316, 2026-11-29 |
+| Contract and project skills load in the workspace; personal skills stay out | same run |
+| Budget gate, timeouts, error-versus-failure rules, re-grading | tests, against a simulated CLI |
+| Project hooks and `.mcp.json` servers run in a trial | **not checked.** The Claude Code docs say they do in `-p` mode. No trial here has used either, and a project MCP server may need approval first. Read the session's MCP list in the report |
+| Codex preset | **not checked** against a real install |
+| The Action's harness inputs | **not checked** on GitHub |
+| Any claim that a particular skill helps a real agent | **none made.** The ablation numbers come from a simulator |
+
 ## Limits
 
 - **The workspace is a temporary folder, not a container.** The agent runs with your user's permissions and network. Use the CLI's own sandbox (`--permission-mode`, Codex `--sandbox`), and run real harness evals on a CI runner or in a container you control. Hooks and `.mcp.json` servers in the harness execute code.
 - **The session sees more than your harness.** `--setting-sources project,local` kept personal skills out of the real run above, but Claude Code's built-in skills and tools still load (19 skills, 23 tools there). "What the session started with" in the report lists them, so check it before reading a routing result.
 - **Small golden sets stay small.** Twelve cases cannot prove a 10-point gain, and the kit says so. Start with 20 to 50 cases drawn from real failures.
 - **Event formats drift.** Neither Claude's `stream-json` nor Codex's `--json` carries a schema version. Unknown events are counted and skipped, so check `unknown_events` after a CLI upgrade.
-- **Cost is what the CLI reports.** Claude Code reports `total_cost_usd`; Codex reports tokens only, so its cost shows as "not reported", not 0.
+- **Cost is what the CLI reports.** Claude Code reports `total_cost_usd`; Codex reports tokens only, so its cost shows as "not reported", not 0. `--max-cost` can only count reported cost. When no trial reports one, `aek run` warns that the cap was not enforced, and `--max-trials` is the cap that held.
+- **The check command runs in the agent's workspace.** An agent can make a check pass by editing the tests, so pair `check` with `files_untouched` for the test files, as the demo cases do. The kit does not yet restore protected files before the check.
+- **The workspace is not a git repository.** Tasks that need history, branches or `git diff` are out of reach for now, and Codex needs `--skip-git-repo-check` for the same reason.
+- **No multi-turn cases.** One prompt per trial. A case cannot send a follow-up message.
 - **`--max-turns`** is not listed in Claude Code 2.1.316's `--help`. `CLIAgent.claude(max_turns=...)` passes it only when you ask; `max_budget_usd` is the documented cap.
 - **`LLMJudge` speaks Anthropic only.** Any other grader is a `Judge` subclass away.
 

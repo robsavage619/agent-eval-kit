@@ -177,6 +177,10 @@ def write_comparison_markdown(cmp: Comparison, path: str | Path | None = None) -
             f"(95% CI {lo * 100:+.1f} to {hi * 100:+.1f}) over {cmp.n_paired} paired cases; "
             f"sign-flip permutation p = {cmp.pass_rate_p:.3f} (alpha {cmp.alpha}).",
             "",
+            f"**What this can see.** The test cannot reach p < {cmp.alpha} unless at least "
+            f"**{cmp.flip_floor}** cases differ between the arms, all in the same direction. "
+            "A 'no detectable change' from a small set rules out little.",
+            "",
         ]
     for warning in cmp.warnings:
         lines += [f"> ⚠️ {warning}", ""]

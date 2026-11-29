@@ -61,6 +61,8 @@ class Transcript(BaseModel):
     is_error: bool = False
     permission_denials: int = 0
     unknown_events: int = 0
+    events: int = 0
+    """JSON events read from the stream. 0 means the output was not this format."""
 
     @property
     def commands(self) -> list[str]:
@@ -108,6 +110,7 @@ def parse_claude(raw: str) -> Transcript:
     t = Transcript(format="claude")
     texts: list[str] = []
     for ev in _lines(raw):
+        t.events += 1
         kind = ev.get("type")
         if kind == "system" and ev.get("subtype") == "init":
             t.loaded = {
@@ -154,6 +157,7 @@ def parse_codex(raw: str) -> Transcript:
     seen_usage = False
     turns = 0
     for ev in _lines(raw):
+        t.events += 1
         kind = ev.get("type", "")
         if kind == "turn.completed":
             turns += 1

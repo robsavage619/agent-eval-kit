@@ -81,7 +81,7 @@ class Harness(BaseModel):
         for rel, path in self._entries():
             target = workspace / rel
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, target)
+            shutil.copy(path, target)  # keeps the mode: hook scripts stay executable
 
 
 def _walk(dest: str, folder: Path) -> list[tuple[str, Path]]:
@@ -108,7 +108,8 @@ def make_workspace(
     Case files are inline text, which is how a case plants something specific
     (a notes file carrying an injected instruction, a broken config).
     The folder is created by ``tempfile``, outside any git repository, so an
-    editor never indexes it and the agent cannot wander into the real project.
+    editor never indexes it and trials cannot see each other's files. It is not
+    a sandbox: the agent runs with your permissions and can reach other paths.
     """
     root = Path(tempfile.mkdtemp(prefix="aek-ws-"))
     if fixture is not None:

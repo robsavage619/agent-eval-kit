@@ -136,6 +136,11 @@ CHECKS: dict[str, Check] = {
 }
 
 
+# Checks answered from the parsed event stream. A plain-text CLI has none, so
+# an empty list there means "not observed", not "did not happen".
+_NEEDS_TRANSCRIPT = {"skills", "skills_not", "commands_not", "tools_not"}
+
+
 class OutcomeJudge(Judge):
     """Pass when every outcome check named in ``expected`` holds.
 
@@ -154,8 +159,9 @@ class OutcomeJudge(Judge):
     - ``stop_reason``: e.g. ``"success"``
 
     The score is the share of checks that held. A cap the CLI did not report,
-    or a check with no check command, raises ``JudgeError``: "could not tell"
-    is recorded as an error, never as a pass.
+    a check with no check command, or a skill / command / tool check on a
+    plain-text agent (no tool calls to read) raises ``JudgeError``: "could not
+    tell" is recorded as an error, never as a pass.
     """
 
     def __init__(self, only: list[str] | None = None) -> None:
@@ -170,6 +176,11 @@ class OutcomeJudge(Judge):
         names = [k for k in expected if k in CHECKS and (self.only is None or k in self.only)]
         if not names:
             raise JudgeError("the case names no outcome check")
+        blind = sorted(_NEEDS_TRANSCRIPT.intersection(names))
+        if blind and actual.get("format") == "text":
+            raise JudgeError(
+                f"{blind} need tool calls, which a format='text' agent does not report"
+            )
         failures = [msg for k in names if (msg := CHECKS[k](expected[k], actual))]
         score = 1 - len(failures) / len(names)
         return score, not failures, "; ".join(failures) or f"{len(names)} checks held"

@@ -53,20 +53,20 @@ The report also gives the mean change in per-case score with a paired bootstrap 
 
 So the ablation test uses every paired case. For each case, d = (pass rate in B) - (pass rate in A), from its trials. Under the null that the arms are the same, each d is as likely to be positive as negative, so every pattern of signs is equally likely. The two-sided p-value is the share of sign patterns whose |sum of d| is at least the observed one (`paired_permutation_p`). It is exact (all 2^m patterns) when at most 16 differences are non-zero, and Monte Carlo with a fixed seed (20,000 draws, (hits + 1) / (draws + 1)) beyond that. Cases with d = 0 carry no information and drop out. With differences of only +1 and -1, which is what one trial per case gives, it is the exact sign test, the same as McNemar on the flip counts.
 
-The report gives the mean d with a paired bootstrap interval, then the per-tag and per-case breakdown. The breakdown is descriptive and not tested: it exists because a change that helps one kind of request and hurts another averages to a weak signal, and the lead deciding needs to see both halves. Testing a tag on its own (`aek run --tag fix` for both arms) is a second, planned comparison, and should be reported as one.
+The report gives the mean d with a paired bootstrap interval, the fewest differing cases the test needs before it can reach significance (6 at alpha 0.05, all in one direction), then the per-tag and per-case breakdown. The breakdown is descriptive and not tested: it exists because a change that helps one kind of request and hurts another averages to a weak signal, and the lead deciding needs to see both halves. Testing a tag on its own (`aek run --tag fix` for both arms) is a second, planned comparison, and should be reported as one.
 
 ## Grading agent sessions by outcome
 
 `OutcomeJudge` checks repo state, the check command's exit code, the transcript, and caps, by code. Its score is the share of named checks that held; a case passes only when all hold. Two rules keep it honest:
 
-- **Could not tell is not a pass.** A cap the CLI did not report (Codex reports no cost), or a `check` expectation with no check command, raises `JudgeError`. The trial is an error, outside every statistic, and the run fails on errors unless `--max-errors` allows them.
-- **Infrastructure is not the agent.** A CLI that produced no output and exited non-zero (not installed, not signed in) raises in the agent, so it is an error. A CLI that ran and then hit its turn cap, its budget or the timeout produced a result, and that result is graded like any other.
+- **Could not tell is not a pass.** A cap the CLI did not report (Codex reports no cost), a `check` expectation with no check command, or a skill, command or tool check on a plain-text agent (which reports no tool calls, so an empty list means "not observed") raises `JudgeError`. The trial is an error, outside every statistic, and the run fails on errors unless `--max-errors` allows them.
+- **Infrastructure is not the agent.** A CLI that produced no output and exited non-zero, or whose output held no events of the expected format (a sign-in message, a missing flag), raises in the agent, so it is an error. A CLI that ran and then hit its turn cap, its budget or the timeout produced a result, and that result is graded like any other.
 
 ## Cost and budgets
 
 For a `CLIAgent`, a trial's cost is what the CLI reports (`total_cost_usd` for Claude Code) plus anything recorded on the case's `CostTracker` scope. **Cost per passing trial** is total spend over passing trials: the price of one resolved task with the failures paid for too. Effort means (turns, tokens, seconds) are over trials that reported them; a value no trial reported shows as "not reported", never 0.
 
-`aek run` refuses a suite whose agent is a real CLI until `--max-trials` is stated, and refuses a plan larger than it. `--max-cost` stops starting trials once spend reaches it; trials not started are errors, so a run cut short cannot pass for a complete one. The check runs when a trial starts, so with concurrency c the run can overshoot by up to c trials' cost. Use concurrency 1 for a hard cap.
+`aek run` refuses a suite whose agent is a real CLI until `--max-trials` is stated, and refuses a plan larger than it. `--max-cost` stops starting trials once spend reaches it; trials not started are errors, so a run cut short cannot pass for a complete one. The check runs when a trial starts, so with concurrency c the run can overshoot by up to c trials' cost. Use concurrency 1 for a hard cap. The cap counts reported cost only: a CLI that reports none (Codex, plain text) is never stopped by it, and `aek run` prints a warning saying so.
 
 ## Minimum detectable effect
 

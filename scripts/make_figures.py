@@ -164,7 +164,7 @@ def ablation(base: EvalRun, curr: EvalRun, t: dict[str, str]) -> str:
         _text(
             24,
             48,
-            "Same 12 cases, 5 trials each, harness with and without the skill.",
+            "Simulated agent. Same 12 cases, 5 trials each, harness with and without the skill.",
             12.5,
             t["muted"],
         ),
@@ -226,8 +226,8 @@ def ablation(base: EvalRun, curr: EvalRun, t: dict[str, str]) -> str:
             24,
             foot,
             f"Overall {cmp.pass_rate_delta * 100:+.1f} pts, 95% CI {lo_ci * 100:+.1f} to "
-            f"{hi_ci * 100:+.1f}, permutation p = {cmp.pass_rate_p:.2f}: real on fixes, "
-            "not yet proven overall.",
+            f"{hi_ci * 100:+.1f}, permutation p = {cmp.pass_rate_p:.2f}: within noise at "
+            "12 cases.",
             12,
             t["muted"],
         )
@@ -236,7 +236,7 @@ def ablation(base: EvalRun, curr: EvalRun, t: dict[str, str]) -> str:
         _text(
             24,
             foot + 18,
-            f"Cost per passing trial ${bc:.4f} without, ${cc:.4f} with.",
+            f"Per-tag rows are a breakdown, not a test. Cost per passing trial ${bc:.4f} without, ${cc:.4f} with.",
             12,
             t["muted"],
         )

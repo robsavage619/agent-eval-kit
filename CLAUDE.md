@@ -40,6 +40,7 @@ A Python package (`agent_eval_kit`, 0.3.0) and CLI (`aek`) for golden-set evals 
 - Do not call the Anthropic API from tests, and do not run a real agent CLI from tests: use `examples/harness_demo/fake_claude.py`.
 - `aek run` refuses a `CLIAgent` suite without `--max-trials`. Keep that gate; budgets are stated before anything spends.
 - Prose (README, docs) follows Rob's human-voice rules: no em dashes, no hype words.
+- Every README claim needs evidence. Keep the "What has been checked, and how" table current: a real run, a test, or "not checked". Numbers from `fake_claude.py` are simulated and must be labelled so; never present a post-hoc subgroup p-value as a finding.
 
 ## Git
 
