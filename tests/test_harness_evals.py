@@ -60,6 +60,8 @@ CLAUDE_STREAM = "\n".join(
             },
         },
         {"type": "stream_event", "event": {}},
+        {"type": "system", "subtype": "thinking_tokens"},
+        {"type": "brand_new_event"},
         {
             "type": "result",
             "subtype": "error_max_turns",
@@ -251,6 +253,16 @@ async def test_regrade_rescores_without_rerunning():
     again = await regrade(run, lenient)
     assert calls == 2 and again.n_errors == 2
     assert again.spec.judge == lenient.fingerprint() != run.spec.judge
+    fixed = GoldenSet(
+        [
+            Case(id="a", input={}, expected={"label": "x"}),
+            Case(id="b", input={}, expected={"label": "y"}),
+        ]
+    )
+    by_label = await regrade(run, ExactMatchJudge(keys=["label"]), fixed)
+    assert calls == 2 and by_label.pass_rate == 0.0  # actual has no "label"
+    by_label = await regrade(run, ExactMatchJudge(keys=["intent"]), fixed)
+    assert by_label.spec.dataset == fixed.fingerprint()
 
 
 def test_cli_refuses_a_real_agent_without_a_budget(capsys):

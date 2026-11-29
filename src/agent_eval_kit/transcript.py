@@ -123,8 +123,8 @@ def parse_claude(raw: str) -> Transcript:
                     texts.append(block.get("text", ""))
                 elif block.get("type") == "tool_use":
                     t.steps.append(Step(tool=block.get("name", ""), args=block.get("input") or {}))
-        elif kind == "user":
-            continue
+        elif kind in ("user", "system", "stream_event", "rate_limit_event"):
+            continue  # tool results, thinking/denial notices, partial deltas
         elif kind == "result":
             t.final = ev.get("result") or (texts[-1] if texts else "")
             t.cost_usd = ev.get("total_cost_usd")

@@ -177,7 +177,7 @@ def _cmd_plan(args: argparse.Namespace) -> int:
 
 def _cmd_grade(args: argparse.Namespace) -> int:
     suite = load_suite(args.suite)
-    run = asyncio.run(regrade(_load_run(args.run), suite.judge))
+    run = asyncio.run(regrade(_load_run(args.run), suite.judge, suite.golden_set))
     if args.out:
         Path(args.out).write_text(run.model_dump_json(indent=2))
     md = write_markdown(run, args.markdown)

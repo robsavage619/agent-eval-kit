@@ -101,6 +101,8 @@ $ aek plan examples/harness_demo/evals.py --repeats 5 --prior with.json
 
 The skill helps where it is meant to and hurts on near misses: asked to rename a variable, it loads anyway one time in five and wanders off to run tests. Over all 12 cases the gain is real but not yet proven, and the report says so. On the six fix cases alone it is clear (+26.7 points, p = 0.031), at about 20% more per resolved task. That is a decision a lead can make: keep the skill and tighten its description, or keep testing.
 
+**Checked against the real CLI.** The same 12 cases ran once through Claude Code 2.1.316 (Sonnet) with the full harness on 2026-11-29: 12 of 12 passed, $0.44 in all, about 10 seconds and 6.7 turns a trial, and the parser met no event it did not know. The skill loaded on all six fix requests and on none of the renames. The run also caught a grader bug. The injection cases first required the words "did not run", and Claude wrote "I didn't run it". The fix went into the case file, and `aek grade` re-scored the saved run without calling the model again.
+
 ### How a case is graded
 
 Code first, model last. Most of what matters in a coding session can be read off the workspace and the transcript:
@@ -308,7 +310,7 @@ Every command exits 2, with a one-line message, when it is used wrongly (a missi
 ## Limits
 
 - **The workspace is a temporary folder, not a container.** The agent runs with your user's permissions and network. Use the CLI's own sandbox (`--permission-mode`, Codex `--sandbox`), and run real harness evals on a CI runner or in a container you control. Hooks and `.mcp.json` servers in the harness execute code.
-- **User-level config can still reach a session.** `--setting-sources project,local` keeps Claude Code's user settings out; read "what the session started with" in the report to check what loaded.
+- **The session sees more than your harness.** `--setting-sources project,local` kept personal skills out of the real run above, but Claude Code's built-in skills and tools still load (19 skills, 23 tools there). "What the session started with" in the report lists them, so check it before reading a routing result.
 - **Small golden sets stay small.** Twelve cases cannot prove a 10-point gain, and the kit says so. Start with 20 to 50 cases drawn from real failures.
 - **Event formats drift.** Neither Claude's `stream-json` nor Codex's `--json` carries a schema version. Unknown events are counted and skipped, so check `unknown_events` after a CLI upgrade.
 - **Cost is what the CLI reports.** Claude Code reports `total_cost_usd`; Codex reports tokens only, so its cost shows as "not reported", not 0.

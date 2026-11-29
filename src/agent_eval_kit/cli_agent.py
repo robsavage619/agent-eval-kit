@@ -92,7 +92,8 @@ class CLIAgent:
         so the harness really runs, hooks included. With
         ``isolate_user_config`` the session loads project and local settings
         only (``--setting-sources project,local``), so an engineer's personal
-        setup does not leak into the eval. Read ``loaded`` in the report for
+        skills and settings stay out of the eval (checked 2026-11-29); Claude
+        Code's built-in skills still load. Read ``loaded`` in the report for
         what the session actually started with. Permission prompts are denied
         (``--permission-prompts none``), so a trial never hangs on one.
 

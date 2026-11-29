@@ -327,32 +327,49 @@ def _not_run(case: Case, trial: int, reason: str) -> EvalResult:
     )
 
 
-async def regrade(run: EvalRun, judge: Judge, concurrency: int = 8) -> EvalRun:
-    """Score a saved run's outputs again with a different judge. No agent runs.
+async def regrade(
+    run: EvalRun,
+    judge: Judge,
+    golden_set: GoldenSet | None = None,
+    concurrency: int = 8,
+) -> EvalRun:
+    """Score a saved run's outputs again. No agent runs.
 
-    Record once, grade many: changing a grader should never cost a rerun.
-    Trials where the agent errored stay errors.
+    Record once, grade many: changing a grader, or fixing a case's
+    expectations, should never cost a rerun. With ``golden_set``, each trial
+    is graded against that set's current ``expected`` for its case (cases
+    missing from the set keep the saved one). Trials where the agent errored
+    stay errors.
     """
     sem = asyncio.Semaphore(concurrency)
+    current = {c.id: c.expected for c in golden_set} if golden_set is not None else {}
 
     async def one(r: EvalResult) -> EvalResult:
         if r.error and r.error.startswith(("agent raised", "not run")):
             return r
+        expected = current.get(r.case_id, r.expected)
         async with sem:
             try:
-                score, passed, reason = await judge.evaluate(r.expected, r.actual)
+                score, passed, reason = await judge.evaluate(expected, r.actual)
                 error = None
             except Exception as exc:  # a broken judge is visible, never a silent pass
                 error = f"judge raised {type(exc).__name__}: {exc}"
                 score, passed, reason = 0.0, False, error
         return r.model_copy(
-            update={"score": score, "passed": passed, "judge_reason": reason, "error": error}
+            update={
+                "score": score,
+                "passed": passed,
+                "judge_reason": reason,
+                "error": error,
+                "expected": expected,
+            }
         )
 
     results = await asyncio.gather(*(one(r) for r in run.results))
-    spec = run.spec.model_copy(
-        update={"judge": judge.fingerprint(), "judge_config": judge.describe()}
-    )
+    update: dict[str, Any] = {"judge": judge.fingerprint(), "judge_config": judge.describe()}
+    if golden_set is not None:
+        update["dataset"] = golden_set.fingerprint()
+    spec = run.spec.model_copy(update=update)
     return EvalRun.from_results(list(results), repeats=run.repeats, name=run.name, spec=spec)
 
 
