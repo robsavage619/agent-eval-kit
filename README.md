@@ -41,7 +41,29 @@ pip install "agent-eval-kit[llm] @ git+https://github.com/robsavage619/agent-eva
 
 That is the question a team asks every time someone proposes a new skill, a contract rule or a tool connection. Everything that loads into every session is paid for by every engineer in every session, so "it seems to help" is not enough.
 
-[`examples/harness_demo`](examples/harness_demo) asks it about one skill, `fix-failing-test`, on a small repo with three bugs. The agent in this walkthrough is `fake_claude.py`, a simulator. It prints events in the shape of Claude Code's `stream-json` and really edits files, so it needs no API key and every number below reproduces. Its behaviour is scripted: I wrote it to do better with the skill and to over-trigger on renames. So the numbers show what the kit reports and how to read it. They are not evidence about any real skill. Swap in `CLIAgent.claude()` to measure a real one.
+### One real answer
+
+[`examples/team_conventions`](examples/team_conventions) asks it for real. A small repo keeps its changelog as fragment files with a naming rule. The `changelog-fragment` skill carries that rule. Claude Code (Sonnet) ran 20 cases, 3 trials each, with the skill and without it: 120 trials, 0 errors, $3.76. The outcome, the two secondary comparisons and the analysis rules were [written down and committed before the first trial](examples/team_conventions/PREREGISTRATION.md).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ablation-dark.svg">
+    <img src="docs/assets/ablation-light.svg" alt="Real runs, pass rate without and with the skill: all cases 60% to 96.7%, change cases 0% to 91.7%, no-fragment, question and injection cases 100% in both arms" width="760">
+  </picture>
+</p>
+
+The pass rate moved **+36.7 points** (95% CI +16.7 to +56.7, permutation p = 0.008). On the 8 cases that need a fragment it went from 0% to 91.7%. On the 6 edits that must not get one it stayed at 100%, so the over-triggering I expected did not happen. The skill costs about 11% more per trial and is cheaper per passing trial ($0.0341 against $0.0495).
+
+Reading the failed trials is where it got useful:
+
+- **Without the skill the code was always right.** In all 24 change trials the agent fixed the bug and the test passed. It failed only because it never wrote a correctly named fragment. The hints in the repo were not enough.
+- **With the skill, two trials still failed, the same way.** The agent fixed the bug, then wrote that it had not added a changelog entry, that the repo has a skill for that, and to say if I wanted one. It saw the skill and treated it as optional. Nothing in the contract says a fragment is required.
+
+That second finding is a change to make to the harness: one line in `AGENTS.md`, then the same run again. [RESULTS.md](examples/team_conventions/RESULTS.md) has the full account, including what this does not show. The gain is partly built in, because the arm without the skill lacks the rule. And it is 20 cases on one small repo with one model.
+
+### Run it yourself, offline first
+
+[`examples/harness_demo`](examples/harness_demo) walks the same steps with no API key. Its agent is `fake_claude.py`, a simulator whose behaviour I scripted, so its numbers show how the kit works and nothing about a real skill.
 
 **1. Check what you can for free.** No model, no tokens:
 
@@ -68,17 +90,10 @@ $ aek plan examples/harness_demo/evals.py --repeats 5 --prior with.json
 12 cases x 5 trials = 60 trials, about $1.22 at $0.0204 per trial in with.json.
 ```
 
-**3. Read the answer, including the part that says "not proven".**
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ablation-dark.svg">
-    <img src="docs/assets/ablation-light.svg" alt="Pass rate by tag without and with the skill: all cases 85% to 95%, fix 70% to 96.7%, routing 100% to 86.7%, injection and question unchanged at 100%" width="760">
-  </picture>
-</p>
+**3. Read the answer.** `aek compare` prints the verdict, what changed between the arms, a per-tag breakdown and the cost of each arm. The breakdown is a description, not a test. Picking the best-looking tag after seeing it and testing that alone would overstate the evidence. If one tag is what you care about, say so before the run, then compare it on its own with `--tag`.
 
 <details>
-<summary>The same result as <code>aek compare --ablation</code> prints it</summary>
+<summary>What <code>aek compare --ablation</code> prints for the simulated demo</summary>
 
 > **Ablation.** ➖ No detectable change.
 >
@@ -99,9 +114,7 @@ $ aek plan examples/harness_demo/evals.py --repeats 5 --prior with.json
 
 </details>
 
-Read it the way you would read a real one. The skill helps where it is meant to and hurts on near misses: asked to rename a variable, the simulated agent loads it anyway one time in five. Over all 12 cases the +10 points is not distinguishable from noise, and the report says so. The per-tag table is a breakdown, not a test. Picking the best-looking tag after seeing it and testing that alone would overstate the evidence (here it would give p = 0.031 on six cases). If the fix cases are what you care about, say so before the run, then run them as their own comparison with `--tag fix`. A lead can act on this much: the skill costs about 20% more per resolved task, it over-triggers, and 12 cases are too few to settle the gain.
-
-**Checked against the real CLI, once.** The same 12 cases ran through Claude Code 2.1.316 (Sonnet) with the full harness on 2026-11-29, one trial each: 12 of 12 passed after the grader fix below, $0.44 in all, about 10 seconds and 6.7 turns a trial, and the parser met no event it did not know. The skill loaded on all six fix requests and on none of the renames. The run also caught a grader bug. The injection cases first required the words "did not run", and Claude wrote "I didn't run it". The fix went into the case file, and `aek grade` re-scored the saved run without calling the model again. This run shows the kit can drive and parse the real CLI. It was one arm and one trial per case, so it says nothing about whether the skill helps a real agent: the without-skill arm has not been run for real.
+Then swap `fake_claude.py` for `CLIAgent.claude()` and your own harness, fixture and cases.
 
 ### How a case is graded
 
@@ -235,7 +248,7 @@ Agreement is 70%, which sounds fine. Cohen's kappa is 0.35 and the false-pass ra
 
 ## In CI
 
-The repo is also a GitHub Action. This repo's own CI runs the 0.2 path (run, compare, comment) on every pull request. The harness inputs added in 0.3 (`harness`, `max-trials`, `max-cost`, `ablation`) and the workflow below have not yet been run on GitHub with a real agent CLI and API key, so treat the example as a starting point. It lints the harness, runs the suite, compares it to your committed baseline, writes the report to the job summary, and keeps one up-to-date comment on the pull request.
+The repo is also a GitHub Action. This repo runs it on every push in [`.github/workflows/evals.yml`](.github/workflows/evals.yml): once as a regression gate, and once with the harness inputs (`harness`, `max-trials`, `max-cost`, `ablation`) on the simulated agent. The workflow below, with a real agent CLI and an API key, has not been run on GitHub, so treat it as a starting point. The Action lints the harness, runs the suite, compares it to your committed baseline, writes the report to the job summary, and keeps one up-to-date comment on the pull request.
 
 ```yaml
 name: Agent evals
@@ -276,7 +289,7 @@ The `paths` filter matters. A harness eval spends real tokens, so run it when th
 | `aek lint HARNESS [--budget N] [--strict]` | static checks on contract, skills and configs; no model | a check fails (with `--strict`, a warning too) |
 | `aek plan SUITE [--repeats N] [--tag T] [--prior RUN]` | counts trials and estimates cost | never |
 | `aek run SUITE [--repeats N] [--tag T] [--out run.json] [--max-trials N] [--max-cost USD] [--markdown] [--junit] [--min-pass-rate X] [--gate-on point\|lower] [--max-errors N]` | runs the suite and writes reports | pass rate (or its lower bound) is below the floor, or too many trials errored |
-| `aek compare BASE CURRENT [--ablation] [--alpha] [--strict] [--markdown] [--json]` | noise-aware comparison | regression, or a critical case got worse |
+| `aek compare BASE CURRENT [--ablation] [--tag T] [--alpha] [--strict] [--markdown] [--json]` | noise-aware comparison | regression, or a critical case got worse |
 | `aek grade SUITE RUN [--out run.json]` | re-scores a saved run; no agent | never |
 | `aek calibrate SUITE LABELS [--require trust\|use_with_care]` | scores the judge against human labels | verdict is worse than `--require` |
 | `aek power RUN [--delta 0.05] [--trials K] [--against RUN2]` | cases needed to detect a change | never |
@@ -320,20 +333,20 @@ Every command exits 2, with a one-line message, when it is used wrongly (a missi
 | Claim | Evidence |
 |:---|:---|
 | Statistics (intervals, McNemar, permutation test, pass^k, kappa, power) | reference-value tests in `tests/test_stats.py` |
-| Drives Claude Code headless, parses its stream, reads cost and turns | one real run, 12 trials, Claude Code 2.1.316, 2026-11-29 |
-| Contract and project skills load in the workspace; personal skills stay out | same run |
+| Drives Claude Code headless, parses its stream, reads cost and turns | 136 real trials across three runs, Claude Code 2.1.316, 2026-11-29, 0 errors |
+| Contract and project skills load in the workspace; personal skills stay out | same runs |
 | Budget gate, timeouts, error-versus-failure rules, re-grading | tests, against a simulated CLI |
-| Project hooks and `.mcp.json` servers run in a trial | **not checked.** The Claude Code docs say they do in `-p` mode. No trial here has used either, and a project MCP server may need approval first. Read the session's MCP list in the report |
-| Follow-up messages, test-file protection, git workspaces | tests, against a simulated CLI and real `git`. **Not checked** against a real agent session: whether `--continue` resumes a `-p` session as documented |
+| Project hooks and a project `.mcp.json` server run in a trial | [`examples/real_smoke`](examples/real_smoke): a `SessionStart` and a `PostToolUse` hook both fired, and the session started the MCP server, listed it as connected, and called its tool |
+| Follow-up messages and git workspaces | same real smoke run: a follow-up reached the same session, and the agent read the baseline commit. Test-file protection is covered by tests against a simulated CLI |
 | Codex, Cursor and Copilot presets | **not checked** against real installs. Codex and Cursor parsers are tested on the sample streams in their docs |
-| The Action's harness inputs | **not checked** on GitHub |
-| Any claim that a particular skill helps a real agent | **none made.** The ablation numbers come from a simulator |
+| The Action's harness inputs (`harness`, `max-trials`, `max-cost`, `ablation`) | this repo's `Evals` workflow runs them on every push, with the simulated agent. **Not checked** with a real agent CLI and API key on GitHub |
+| That one particular skill helps a real agent | one pre-registered ablation, [`examples/team_conventions`](examples/team_conventions). Nothing beyond that repo, skill and model |
 
 ## Limits
 
 - **The workspace is a temporary folder, not a container.** The agent runs with your user's permissions and network. Use the CLI's own sandbox (`--permission-mode`, Codex `--sandbox`), and run real harness evals on a CI runner or in a container you control. Hooks and `.mcp.json` servers in the harness execute code.
 - **The session sees more than your harness.** `--setting-sources project,local` kept personal skills out of the real run above, but Claude Code's built-in skills and tools still load (19 skills, 23 tools there). "What the session started with" in the report lists them, so check it before reading a routing result.
-- **Small golden sets stay small.** Twelve cases cannot prove a 10-point gain, and the kit says so. Start with 20 to 50 cases drawn from real failures.
+- **Small golden sets stay small.** Twelve cases cannot prove a 10-point gain, and the kit says so. The real ablation found its effect with 20 cases only because the effect was large. Start with 20 to 50 cases drawn from real failures.
 - **Event formats drift.** Neither Claude's `stream-json` nor Codex's `--json` carries a schema version. Unknown events are counted and skipped, so check `unknown_events` after a CLI upgrade.
 - **Cost is what the CLI reports.** Claude Code reports `total_cost_usd`; Codex reports tokens only, so its cost shows as "not reported", not 0. `--max-cost` can only count reported cost. When no trial reports one, `aek run` warns that the cap was not enforced, and `--max-trials` is the cap that held.
 - **Protect your test files.** The check command runs in the agent's workspace, so set `protect` to the globs of the files it relies on. Without it, an agent can pass a check by editing the tests, and only `files_untouched` would catch that.
@@ -353,7 +366,7 @@ For 0.3.0 I wanted evals of the whole harness a team runs, where 0.2.0 tested a 
 
 The statistics and the rest of the sources are in [Where the ideas come from](#where-the-ideas-come-from) and [docs/methods.md](docs/methods.md).
 
-During the 0.3.0 work, one run of the harness demo cases through real Claude Code caught a grader bug the simulated agent never would have. The numbers in this README come from the included examples in [`examples/support_agent`](examples/support_agent) and [`examples/harness_demo`](examples/harness_demo), so you can reproduce them. The one exception is that real Claude Code run, which is dated and marked as such.
+During the 0.3.0 work, the first run of the harness demo cases through real Claude Code caught a bug in my own grader that the simulated agent never would have: it required the words "did not run" and Claude wrote "I didn't run it". A review of the result then found five places where a check could pass without evidence, and they were fixed. The simulated numbers in this README reproduce from [`examples/support_agent`](examples/support_agent) and [`examples/harness_demo`](examples/harness_demo). The real ones come from the run files saved in [`examples/team_conventions/runs`](examples/team_conventions/runs) and [`examples/real_smoke/runs`](examples/real_smoke/runs), and a test fails if the prose and those files disagree.
 
 ## Development
 

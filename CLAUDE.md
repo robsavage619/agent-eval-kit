@@ -27,6 +27,8 @@ A Python package (`agent_eval_kit`, 0.3.0) and CLI (`aek`) for golden-set evals 
 - `judges/`: `OutcomeJudge` (repo state, check command, transcript, caps; raises `JudgeError` on "could not tell"), `ExactMatchJudge`, `NumericToleranceJudge`, `LLMJudge`, `AllOf`/`AnyOf`/`Not`/`Weighted`; `base.py` holds `describe()`/`fingerprint()`.
 - `reporters/`: markdown (run, comparison, calibration) and JUnit.
 - `suite.py`: `Suite` (`spends` for real CLIs) and `load_suite("path.py:var")`; `cli.py`: `aek lint|plan|run|compare|grade|calibrate|power|report`.
+- `examples/team_conventions/`: the real, pre-registered ablation (Claude Code, 20 cases, with and without `changelog-fragment`). `runs/*.json` are real run files; `PREREGISTRATION.md` is never edited; `RESULTS.md` and the README quote the runs, and `tests/test_team_conventions.py` fails if they disagree. Re-running it costs about $4.
+- `examples/real_smoke/`: four real yes/no trials (project hooks, project MCP server, follow-up, git workspace) with their saved run.
 - `examples/harness_demo/`: offline harness ablation. `fake_claude.py` prints real Claude stream-json and edits the workspace; `harness/` with and without the `fix-failing-test` skill; 12 cases.
 - `examples/support_agent/`: offline demo (simulated agent, v1 and v2, 25 cases, 40 labels, committed `baseline.json`). `examples/cost_anomaly_agent/` and `nl_to_sql_agent/` call real models.
 - `docs/methods.md`: every formula and threshold, with references. Keep it in sync with `stats.py`, `compare.py`, `calibration.py`.
@@ -37,6 +39,7 @@ A Python package (`agent_eval_kit`, 0.3.0) and CLI (`aek`) for golden-set evals 
 - `pydantic` is the only runtime dependency; `anthropic` is the `llm` extra and is imported lazily in `LLMJudge`.
 - `LLMJudge` computes pass/fail from the score in code and raises `JudgeError` on unparseable replies; never turn that back into a silent 0.
 - Regenerate `examples/support_agent/baseline.json` and the README chart whenever demo behaviour or report format changes, and update the README numbers to match real output.
+- Never `cd` into a fixture or harness folder (Claude Code leaves a `.claude/` folder there, which then leaks into every trial), and never let a formatter touch a fixture: `examples/*/fixture` is excluded from ruff.
 - Do not call the Anthropic API from tests, and do not run a real agent CLI from tests: use `examples/harness_demo/fake_claude.py`.
 - `aek run` refuses a `CLIAgent` suite without `--max-trials`. Keep that gate; budgets are stated before anything spends.
 - Prose (README, docs) follows Rob's human-voice rules: no em dashes, no hype words.

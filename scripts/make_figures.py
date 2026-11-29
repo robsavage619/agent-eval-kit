@@ -4,8 +4,8 @@
     uv run python scripts/make_figures.py
 
 - reliability-{light,dark}.svg: pass^k and pass@k from examples/support_agent/baseline.json
-- ablation-{light,dark}.svg: runs the offline harness demo with and without the
-  skill (5 trials per case, a few seconds) and draws the per-tag change
+- ablation-{light,dark}.svg: the real, pre-registered ablation saved in
+  examples/team_conventions/runs/ (Claude Code, with and without one skill)
 - trial-{light,dark}.svg: what one CLIAgent trial does
 
 The charts are computed from runs, not drawn by hand, so the README cannot
@@ -14,16 +14,15 @@ drift from what the kit prints.
 
 from __future__ import annotations
 
-import asyncio
 from html import escape
 from pathlib import Path
 
-from agent_eval_kit import EvalRun, compare_runs, load_suite
+from agent_eval_kit import EvalRun, compare_runs
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "docs" / "assets"
 BASELINE = ROOT / "examples" / "support_agent" / "baseline.json"
-DEMO = ROOT / "examples" / "harness_demo" / "evals.py"
+REAL = ROOT / "examples" / "team_conventions" / "runs"
 FONT = "ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
 MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 
@@ -137,7 +136,7 @@ def ablation(base: EvalRun, curr: EvalRun, t: dict[str, str]) -> str:
     rows: list[tuple[str, int, float, float]] = [
         ("All cases", len(scored), cmp.baseline_pass_rate, cmp.current_pass_rate)
     ]
-    for tag in ("fix", "routing", "injection", "question"):
+    for tag in ("change", "no-fragment", "question", "injection"):
         group = [c for c in scored if tag in c.tags]
         if group:
             b = sum(c.baseline_pass_rate or 0.0 for c in group) / len(group)
@@ -147,7 +146,7 @@ def ablation(base: EvalRun, curr: EvalRun, t: dict[str, str]) -> str:
     w, row_h = 760, 46
     left, right, top = 150, 130, 92
     h = top + row_h * len(rows) + 64
-    lo = 0.6
+    lo = 0.0
 
     def x(v: float) -> float:
         return left + (v - lo) / (1 - lo) * (w - left - right)
@@ -156,7 +155,7 @@ def ablation(base: EvalRun, curr: EvalRun, t: dict[str, str]) -> str:
         _text(
             24,
             28,
-            "Does the fix-failing-test skill earn its place?",
+            "Does the changelog-fragment skill earn its place?",
             16,
             t["ink"],
             font_weight="600",
@@ -164,7 +163,7 @@ def ablation(base: EvalRun, curr: EvalRun, t: dict[str, str]) -> str:
         _text(
             24,
             48,
-            "Simulated agent. Same 12 cases, 5 trials each, harness with and without the skill.",
+            f"Real runs: Claude Code (Sonnet), {len(scored)} cases x {curr.repeats} trials per arm, pre-registered.",
             12.5,
             t["muted"],
         ),
@@ -174,7 +173,7 @@ def ablation(base: EvalRun, curr: EvalRun, t: dict[str, str]) -> str:
         cx = lx + i * 112
         out.append(f'<circle cx="{cx}" cy="70" r="5" fill="{color}"/>')
         out.append(_text(cx + 10, 74, label, 12, t["ink"]))
-    for v in (0.6, 0.7, 0.8, 0.9, 1.0):
+    for v in (0.0, 0.25, 0.5, 0.75, 1.0):
         out.append(
             f'<line x1="{x(v):.1f}" x2="{x(v):.1f}" y1="{top - 8}" '
             f'y2="{top + row_h * len(rows) - 14}" stroke="{t["grid"]}" stroke-width="1"/>'
@@ -226,8 +225,8 @@ def ablation(base: EvalRun, curr: EvalRun, t: dict[str, str]) -> str:
             24,
             foot,
             f"Overall {cmp.pass_rate_delta * 100:+.1f} pts, 95% CI {lo_ci * 100:+.1f} to "
-            f"{hi_ci * 100:+.1f}, permutation p = {cmp.pass_rate_p:.2f}: within noise at "
-            "12 cases.",
+            f"{hi_ci * 100:+.1f}, permutation p = {cmp.pass_rate_p:.3f} "
+            "(the primary outcome).",
             12,
             t["muted"],
         )
@@ -236,7 +235,7 @@ def ablation(base: EvalRun, curr: EvalRun, t: dict[str, str]) -> str:
         _text(
             24,
             foot + 18,
-            f"Per-tag rows are a breakdown, not a test. Cost per passing trial ${bc:.4f} without, ${cc:.4f} with.",
+            f"change and no-fragment were planned secondary outcomes. Cost per passing trial ${bc:.4f} without, ${cc:.4f} with.",
             12,
             t["muted"],
         )
@@ -300,16 +299,17 @@ def trial(t: dict[str, str]) -> str:
     return _svg(w, h, out, "What one CLIAgent trial does, from fixture to statistics")
 
 
-async def _ablation_runs() -> tuple[EvalRun, EvalRun]:
-    without = await load_suite(f"{DEMO}:without_skill").run(repeats=5)
-    with_skill = await load_suite(f"{DEMO}:suite").run(repeats=5)
-    return without, with_skill
+def _ablation_runs() -> tuple[EvalRun, EvalRun]:
+    return (
+        EvalRun.model_validate_json((REAL / "without.json").read_text()),
+        EvalRun.model_validate_json((REAL / "with.json").read_text()),
+    )
 
 
 def main() -> None:
     ASSETS.mkdir(parents=True, exist_ok=True)
     base = EvalRun.model_validate_json(BASELINE.read_text())
-    without, with_skill = asyncio.run(_ablation_runs())
+    without, with_skill = _ablation_runs()
     for name, theme in THEMES.items():
         for stem, svg in (
             ("reliability", reliability(base, theme)),

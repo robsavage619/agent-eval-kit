@@ -158,3 +158,43 @@ async def test_reference_solution_passes_and_doing_nothing_does_not(case: Case):
     assert solved.error is None and solved.passed, solved.error or solved.judge_reason
     idle = (await run_evals(only, _agent(case, False), OutcomeJudge())).results[0]
     assert idle.error is None and not idle.passed, "the case passes on an untouched repo"
+
+
+def test_committed_real_runs_give_the_reported_numbers():
+    """RESULTS.md and the README quote these. If the runs change, so must the prose."""
+    from agent_eval_kit import EvalRun, compare_runs
+
+    runs = EX / "runs"
+    a = EvalRun.model_validate_json((runs / "without.json").read_text())
+    b = EvalRun.model_validate_json((runs / "with.json").read_text())
+    assert (a.n_errors, b.n_errors) == (0, 0)
+    assert len(a.results) == len(b.results) == 60
+    assert a.spec.dataset == b.spec.dataset == GOLDEN.fingerprint()  # run on these cases
+    cmp = compare_runs(a, b, mode="ablation")
+    assert (a.pass_rate, b.pass_rate) == (pytest.approx(0.60), pytest.approx(0.9667, abs=1e-4))
+    assert cmp.pass_rate_delta == pytest.approx(0.3667, abs=1e-4)
+    assert cmp.pass_rate_p == pytest.approx(0.0078, abs=1e-4)
+    assert cmp.verdict == "improvement"
+    assert a.total_cost_usd + b.total_cost_usd == pytest.approx(3.76, abs=0.01)
+    assert "+ .claude/skills/changelog-fragment/SKILL.md" in cmp.agent_changes
+    with_skill = [r for r in b.results if "change" in r.tags]
+    assert sum(r.actual["skills"] == ["changelog-fragment"] for r in with_skill) == 22
+    assert all(r.actual["loaded"]["model"] == "claude-sonnet-5-5" for r in a.results + b.results)
+
+
+def test_committed_smoke_run_shows_hooks_mcp_follow_up_and_git():
+    from agent_eval_kit import EvalRun
+
+    run = EvalRun.model_validate_json(
+        (EX.parent / "real_smoke" / "runs" / "smoke.json").read_text()
+    )
+    by = {r.case_id: r for r in run.results}
+    assert run.n_errors == 0 and all(r.passed for r in run.results)
+    assert {".aek_hook_session_start", ".aek_hook_post_tool_use"} <= set(
+        by["hooks_run"].actual["files_added"]
+    )
+    servers = by["mcp_tool_call"].actual["loaded"]["mcp_servers"]
+    assert servers == [{"name": "shop", "status": "connected", "source": "project"}]
+    assert "mcp__shop__shop_motto" in [s["tool"] for s in by["mcp_tool_call"].actual["trajectory"]]
+    assert "HERON-41" in by["follow_up_same_session"].actual["final"]
+    assert "baseline" in by["git_baseline"].actual["final"]

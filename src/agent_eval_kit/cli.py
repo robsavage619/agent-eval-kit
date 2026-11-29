@@ -88,10 +88,20 @@ def _cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _only_tag(run: EvalRun, tag: str | None) -> EvalRun:
+    """The run restricted to cases with ``tag``, statistics recomputed."""
+    if tag is None:
+        return run
+    kept = [r for r in run.results if tag in r.tags]
+    if not kept:
+        raise ValueError(f"no cases with tag {tag!r} in run {run.name!r}")
+    return EvalRun.from_results(kept, repeats=run.repeats, name=run.name, spec=run.spec)
+
+
 def _cmd_compare(args: argparse.Namespace) -> int:
     cmp = compare_runs(
-        _load_run(args.baseline),
-        _load_run(args.current),
+        _only_tag(_load_run(args.baseline), args.tag),
+        _only_tag(_load_run(args.current), args.tag),
         alpha=args.alpha,
         mode="ablation" if args.ablation else "regression",
     )
@@ -278,6 +288,9 @@ def build_parser() -> argparse.ArgumentParser:
     cmp.add_argument("current")
     cmp.add_argument("--alpha", type=float, default=0.05)
     cmp.add_argument("--strict", action="store_true", help="fail on any regressed case")
+    cmp.add_argument(
+        "--tag", help="compare only cases with this tag (decide which before you look)"
+    )
     cmp.add_argument(
         "--ablation",
         action="store_true",

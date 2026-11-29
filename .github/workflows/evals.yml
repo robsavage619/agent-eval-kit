@@ -1,17 +1,22 @@
 name: Evals
 
-# Dogfood: run the support-agent demo through this repo's own Action, compare
-# it to the committed baseline, and comment the report on the pull request.
+# Dogfood this repo's own Action on both paths, with no API key:
+# - support-agent: the regression gate against the committed baseline
+# - harness: lint a harness, run a CLI agent under a trial budget, and compare
+#   two harness arms as an ablation (the agent is the offline fake_claude.py)
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
   pull-requests: write
 
 jobs:
-  evals:
+  regression-gate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,3 +26,41 @@ jobs:
           baseline: examples/support_agent/baseline.json
           repeats: "5"
           install: pip install -e .
+
+  harness-ablation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Baseline arm (harness without the skill)
+        run: |
+          pip install -e .
+          aek run examples/harness_demo/evals.py:without_skill --repeats 3 --max-trials 36 --out without.json -q
+      - id: aek
+        uses: ./
+        with:
+          harness: examples/harness_demo/harness
+          suite: examples/harness_demo/evals.py
+          baseline: without.json
+          repeats: "3"
+          max-trials: "36"
+          max-cost: "5"
+          ablation: "true"
+          install: pip install -e .
+      - name: Check the Action's outputs
+        env:
+          VERDICT: ${{ steps.aek.outputs.verdict }}
+          PASS_RATE: ${{ steps.aek.outputs.pass-rate }}
+        run: |
+          echo "verdict=$VERDICT pass-rate=$PASS_RATE"
+          test -n "$PASS_RATE"
+          case "$VERDICT" in regression|improvement|no_detectable_change) ;; *) exit 1 ;; esac
+      - name: A real-CLI suite without a budget must not start
+        run: |
+          set +e
+          aek run examples/harness_demo/evals.py -q
+          code=$?
+          set -e
+          test "$code" -eq 2

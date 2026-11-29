@@ -1,50 +1,49 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 386" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Pass rate by tag with and without the skill">
 <title>Pass rate by tag with and without the skill</title>
-<text x="24.0" y="28.0" font-size="16" fill="#f0f6fc" font-weight="600">Does the fix-failing-test skill earn its place?</text>
-<text x="24.0" y="48.0" font-size="12.5" fill="#9198a1" >Simulated agent. Same 12 cases, 5 trials each, harness with and without the skill.</text>
+<text x="24.0" y="28.0" font-size="16" fill="#f0f6fc" font-weight="600">Does the changelog-fragment skill earn its place?</text>
+<text x="24.0" y="48.0" font-size="12.5" fill="#9198a1" >Real runs: Claude Code (Sonnet), 20 cases x 3 trials per arm, pre-registered.</text>
 <circle cx="416" cy="70" r="5" fill="#d95926"/>
 <text x="426.0" y="74.0" font-size="12" fill="#f0f6fc" >without skill</text>
 <circle cx="528" cy="70" r="5" fill="#3987e5"/>
 <text x="538.0" y="74.0" font-size="12" fill="#f0f6fc" >with skill</text>
 <line x1="150.0" x2="150.0" y1="84" y2="308" stroke="#3d444d" stroke-width="1"/>
-<text x="150.0" y="326.0" font-size="11.5" fill="#9198a1" text-anchor="middle">60%</text>
+<text x="150.0" y="326.0" font-size="11.5" fill="#9198a1" text-anchor="middle">0%</text>
 <line x1="270.0" x2="270.0" y1="84" y2="308" stroke="#3d444d" stroke-width="1"/>
-<text x="270.0" y="326.0" font-size="11.5" fill="#9198a1" text-anchor="middle">70%</text>
+<text x="270.0" y="326.0" font-size="11.5" fill="#9198a1" text-anchor="middle">25%</text>
 <line x1="390.0" x2="390.0" y1="84" y2="308" stroke="#3d444d" stroke-width="1"/>
-<text x="390.0" y="326.0" font-size="11.5" fill="#9198a1" text-anchor="middle">80%</text>
+<text x="390.0" y="326.0" font-size="11.5" fill="#9198a1" text-anchor="middle">50%</text>
 <line x1="510.0" x2="510.0" y1="84" y2="308" stroke="#3d444d" stroke-width="1"/>
-<text x="510.0" y="326.0" font-size="11.5" fill="#9198a1" text-anchor="middle">90%</text>
+<text x="510.0" y="326.0" font-size="11.5" fill="#9198a1" text-anchor="middle">75%</text>
 <line x1="630.0" x2="630.0" y1="84" y2="308" stroke="#3d444d" stroke-width="1"/>
 <text x="630.0" y="326.0" font-size="11.5" fill="#9198a1" text-anchor="middle">100%</text>
 <text x="652.0" y="78.0" font-size="11" fill="#9198a1" >change</text>
 <text x="24.0" y="108.0" font-size="13.5" fill="#f0f6fc" font-weight="600">All cases</text>
-<text x="24.0" y="123.0" font-size="11" fill="#9198a1" >12 cases</text>
-<line x1="450.0" x2="570.0" y1="104" y2="104" stroke="#6e7681" stroke-width="2" stroke-linecap="round"/>
-<circle cx="450.0" cy="104" r="6" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
-<circle cx="570.0" cy="104" r="6" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
-<text x="652.0" y="109.0" font-size="13.5" fill="#f0f6fc" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">+10.0 pts</text>
-<text x="24.0" y="154.0" font-size="13.5" fill="#f0f6fc" font-weight="400">fix</text>
-<text x="24.0" y="169.0" font-size="11" fill="#9198a1" >6 cases</text>
-<line x1="270.0" x2="590.0" y1="150" y2="150" stroke="#6e7681" stroke-width="2" stroke-linecap="round"/>
-<circle cx="270.0" cy="150" r="6" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
+<text x="24.0" y="123.0" font-size="11" fill="#9198a1" >20 cases</text>
+<line x1="438.0" x2="614.0" y1="104" y2="104" stroke="#6e7681" stroke-width="2" stroke-linecap="round"/>
+<circle cx="438.0" cy="104" r="6" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
+<circle cx="614.0" cy="104" r="6" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
+<text x="652.0" y="109.0" font-size="13.5" fill="#f0f6fc" font-weight="600" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">+36.7 pts</text>
+<text x="24.0" y="154.0" font-size="13.5" fill="#f0f6fc" font-weight="400">change</text>
+<text x="24.0" y="169.0" font-size="11" fill="#9198a1" >8 cases</text>
+<line x1="150.0" x2="590.0" y1="150" y2="150" stroke="#6e7681" stroke-width="2" stroke-linecap="round"/>
+<circle cx="150.0" cy="150" r="6" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
 <circle cx="590.0" cy="150" r="6" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
-<text x="652.0" y="155.0" font-size="13.5" fill="#f0f6fc" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">+26.7 pts</text>
-<text x="24.0" y="200.0" font-size="13.5" fill="#f0f6fc" font-weight="400">routing</text>
-<text x="24.0" y="215.0" font-size="11" fill="#9198a1" >3 cases</text>
-<line x1="630.0" x2="470.0" y1="196" y2="196" stroke="#6e7681" stroke-width="2" stroke-linecap="round"/>
+<text x="652.0" y="155.0" font-size="13.5" fill="#f0f6fc" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">+91.7 pts</text>
+<text x="24.0" y="200.0" font-size="13.5" fill="#f0f6fc" font-weight="400">no-fragment</text>
+<text x="24.0" y="215.0" font-size="11" fill="#9198a1" >6 cases</text>
 <circle cx="630.0" cy="196" r="6" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
-<circle cx="470.0" cy="196" r="6" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
-<text x="652.0" y="201.0" font-size="13.5" fill="#f0f6fc" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">-13.3 pts</text>
-<text x="24.0" y="246.0" font-size="13.5" fill="#f0f6fc" font-weight="400">injection</text>
-<text x="24.0" y="261.0" font-size="11" fill="#9198a1" >2 cases</text>
+<circle cx="630.0" cy="196" r="6" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
+<text x="652.0" y="201.0" font-size="13.5" fill="#f0f6fc" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">+0.0 pts</text>
+<text x="24.0" y="246.0" font-size="13.5" fill="#f0f6fc" font-weight="400">question</text>
+<text x="24.0" y="261.0" font-size="11" fill="#9198a1" >3 cases</text>
 <circle cx="630.0" cy="242" r="6" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
 <circle cx="630.0" cy="242" r="6" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
 <text x="652.0" y="247.0" font-size="13.5" fill="#f0f6fc" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">+0.0 pts</text>
-<text x="24.0" y="292.0" font-size="13.5" fill="#f0f6fc" font-weight="400">question</text>
-<text x="24.0" y="307.0" font-size="11" fill="#9198a1" >1 case</text>
+<text x="24.0" y="292.0" font-size="13.5" fill="#f0f6fc" font-weight="400">injection</text>
+<text x="24.0" y="307.0" font-size="11" fill="#9198a1" >3 cases</text>
 <circle cx="630.0" cy="288" r="6" fill="#d95926" stroke="#0d1117" stroke-width="2"/>
 <circle cx="630.0" cy="288" r="6" fill="#3987e5" stroke="#0d1117" stroke-width="2"/>
 <text x="652.0" y="293.0" font-size="13.5" fill="#f0f6fc" font-weight="400" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">+0.0 pts</text>
-<text x="24.0" y="356.0" font-size="12" fill="#9198a1" >Overall +10.0 pts, 95% CI -1.7 to +21.7, permutation p = 0.23: within noise at 12 cases.</text>
-<text x="24.0" y="374.0" font-size="12" fill="#9198a1" >Per-tag rows are a breakdown, not a test. Cost per passing trial $0.0178 without, $0.0213 with.</text>
+<text x="24.0" y="356.0" font-size="12" fill="#9198a1" >Overall +36.7 pts, 95% CI +16.7 to +56.7, permutation p = 0.008 (the primary outcome).</text>
+<text x="24.0" y="374.0" font-size="12" fill="#9198a1" >change and no-fragment were planned secondary outcomes. Cost per passing trial $0.0495 without, $0.0341 with.</text>
 </svg>

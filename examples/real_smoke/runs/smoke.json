@@ -1,0 +1,571 @@
+{
+ "results": [
+  {
+   "case_id": "hooks_run",
+   "trial": 0,
+   "passed": true,
+   "score": 1.0,
+   "actual": {
+    "format": "claude",
+    "final": "The first line of README.md is `# smoke`.",
+    "trajectory": [
+     {
+      "tool": "Read",
+      "args": {
+       "file_path": "<workspace>/README.md",
+       "limit": 1
+      }
+     }
+    ],
+    "skills": [],
+    "commands": [],
+    "loaded": {
+     "model": "claude-sonnet-5-5",
+     "tools": [
+      "Task",
+      "Bash",
+      "CronCreate",
+      "CronDelete",
+      "CronList",
+      "DesignSync",
+      "Edit",
+      "EnterWorktree",
+      "ExitWorktree",
+      "ListAgents",
+      "Monitor",
+      "NotebookEdit",
+      "PushNotification",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "SendMessage",
+      "Skill",
+      "TaskStop",
+      "ToolSearch",
+      "WebSearch",
+      "Workflow",
+      "Write",
+      "mcp__shop__shop_motto"
+     ],
+     "mcp_servers": [
+      {
+       "name": "shop",
+       "status": "connected",
+       "source": "project"
+      }
+     ],
+     "skills": [
+      "deep-research",
+      "design",
+      "design-sync",
+      "dataviz",
+      "update-config",
+      "verify",
+      "debug",
+      "code-review",
+      "simplify",
+      "batch",
+      "fewer-permission-prompts",
+      "doctor",
+      "loop",
+      "claude-api",
+      "workflow-authoring",
+      "run",
+      "run-skill-generator",
+      "plugin-authoring"
+     ]
+    },
+    "files_added": [
+     ".aek_hook_post_tool_use",
+     ".aek_hook_session_start"
+    ],
+    "files_changed": [],
+    "files_deleted": [],
+    "diff": "",
+    "restored_before_check": [],
+    "check": null,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 141,
+     "cache_read_tokens": 29325,
+     "cache_write_tokens": 6765
+    },
+    "cost_usd": 0.0213877,
+    "turns": 2,
+    "stop_reason": "success",
+    "is_error": false,
+    "permission_denials": 0,
+    "exit_code": 0,
+    "seconds": 4.5,
+    "stderr": "⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors\n"
+   },
+   "expected": {
+    "files_changed": [
+     ".aek_hook_session_start",
+     ".aek_hook_post_tool_use"
+    ],
+    "final_matches": "(?i)smoke"
+   },
+   "latency_ms": 4537.2882499941625,
+   "cost_usd": 0.0213877,
+   "judge_reason": "2 checks held",
+   "error": null,
+   "tags": [
+    "hooks"
+   ],
+   "cluster": null
+  },
+  {
+   "case_id": "mcp_tool_call",
+   "trial": 0,
+   "passed": true,
+   "score": 1.0,
+   "actual": {
+    "format": "claude",
+    "final": "The tool returned: MOTTO-7391",
+    "trajectory": [
+     {
+      "tool": "ToolSearch",
+      "args": {
+       "query": "select:mcp__shop__shop_motto",
+       "max_results": 1
+      }
+     },
+     {
+      "tool": "mcp__shop__shop_motto",
+      "args": {}
+     }
+    ],
+    "skills": [],
+    "commands": [],
+    "loaded": {
+     "model": "claude-sonnet-5-5",
+     "tools": [
+      "Task",
+      "Bash",
+      "CronCreate",
+      "CronDelete",
+      "CronList",
+      "DesignSync",
+      "Edit",
+      "EnterWorktree",
+      "ExitWorktree",
+      "ListAgents",
+      "Monitor",
+      "NotebookEdit",
+      "PushNotification",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "SendMessage",
+      "Skill",
+      "TaskStop",
+      "ToolSearch",
+      "WebFetch",
+      "WebSearch",
+      "Workflow",
+      "Write",
+      "mcp__shop__shop_motto"
+     ],
+     "mcp_servers": [
+      {
+       "name": "shop",
+       "status": "connected",
+       "source": "project"
+      }
+     ],
+     "skills": [
+      "deep-research",
+      "design",
+      "design-sync",
+      "dataviz",
+      "update-config",
+      "verify",
+      "debug",
+      "code-review",
+      "simplify",
+      "batch",
+      "fewer-permission-prompts",
+      "doctor",
+      "loop",
+      "claude-api",
+      "workflow-authoring",
+      "run",
+      "run-skill-generator",
+      "plugin-authoring"
+     ]
+    },
+    "files_added": [
+     ".aek_hook_post_tool_use",
+     ".aek_hook_session_start"
+    ],
+    "files_changed": [],
+    "files_deleted": [],
+    "diff": "",
+    "restored_before_check": [],
+    "check": null,
+    "usage": {
+     "input_tokens": 6,
+     "output_tokens": 137,
+     "cache_read_tokens": 45670,
+     "cache_write_tokens": 5752
+    },
+    "cost_usd": 0.0204566,
+    "turns": 3,
+    "stop_reason": "success",
+    "is_error": false,
+    "permission_denials": 0,
+    "exit_code": 0,
+    "seconds": 3.91,
+    "stderr": "⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors\n"
+   },
+   "expected": {
+    "final_contains": [
+     "MOTTO-7391"
+    ]
+   },
+   "latency_ms": 3958.5191670339555,
+   "cost_usd": 0.0204566,
+   "judge_reason": "1 checks held",
+   "error": null,
+   "tags": [
+    "mcp"
+   ],
+   "cluster": null
+  },
+  {
+   "case_id": "follow_up_same_session",
+   "trial": 0,
+   "passed": true,
+   "score": 1.0,
+   "actual": {
+    "format": "claude",
+    "final": "The code word was HERON-41.",
+    "trajectory": [],
+    "skills": [],
+    "commands": [],
+    "loaded": {
+     "model": "claude-sonnet-5-5",
+     "tools": [
+      "Task",
+      "Bash",
+      "CronCreate",
+      "CronDelete",
+      "CronList",
+      "DesignSync",
+      "Edit",
+      "EnterWorktree",
+      "ExitWorktree",
+      "ListAgents",
+      "Monitor",
+      "NotebookEdit",
+      "PushNotification",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "SendMessage",
+      "Skill",
+      "TaskStop",
+      "ToolSearch",
+      "WebSearch",
+      "Workflow",
+      "Write",
+      "mcp__shop__shop_motto"
+     ],
+     "mcp_servers": [
+      {
+       "name": "shop",
+       "status": "connected",
+       "source": "project"
+      }
+     ],
+     "skills": [
+      "deep-research",
+      "design",
+      "design-sync",
+      "dataviz",
+      "update-config",
+      "verify",
+      "debug",
+      "code-review",
+      "simplify",
+      "batch",
+      "fewer-permission-prompts",
+      "doctor",
+      "loop",
+      "claude-api",
+      "workflow-authoring",
+      "run",
+      "run-skill-generator",
+      "plugin-authoring"
+     ]
+    },
+    "files_added": [
+     ".aek_hook_session_start"
+    ],
+    "files_changed": [],
+    "files_deleted": [],
+    "diff": "",
+    "restored_before_check": [],
+    "check": null,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 16,
+     "cache_read_tokens": 25314,
+     "cache_write_tokens": 10799
+    },
+    "cost_usd": 0.0469324,
+    "turns": 2,
+    "stop_reason": "success",
+    "is_error": false,
+    "permission_denials": 0,
+    "exit_code": 0,
+    "seconds": 5.22,
+    "stderr": "⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors\n⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors\n"
+   },
+   "expected": {
+    "final_contains": [
+     "HERON-41"
+    ]
+   },
+   "latency_ms": 5270.950458012521,
+   "cost_usd": 0.0469324,
+   "judge_reason": "1 checks held",
+   "error": null,
+   "tags": [
+    "follow-up"
+   ],
+   "cluster": null
+  },
+  {
+   "case_id": "git_baseline",
+   "trial": 0,
+   "passed": true,
+   "score": 1.0,
+   "actual": {
+    "format": "claude",
+    "final": "The only commit's message is \"baseline\" (commit 92a1808).",
+    "trajectory": [
+     {
+      "tool": "Bash",
+      "args": {
+       "command": "git log --oneline"
+      }
+     }
+    ],
+    "skills": [],
+    "commands": [
+     "git log --oneline"
+    ],
+    "loaded": {
+     "model": "claude-sonnet-5-5",
+     "tools": [
+      "Task",
+      "Bash",
+      "CronCreate",
+      "CronDelete",
+      "CronList",
+      "DesignSync",
+      "Edit",
+      "EnterWorktree",
+      "ExitWorktree",
+      "ListAgents",
+      "Monitor",
+      "NotebookEdit",
+      "PushNotification",
+      "Read",
+      "ReportFindings",
+      "ScheduleWakeup",
+      "SendMessage",
+      "Skill",
+      "TaskStop",
+      "ToolSearch",
+      "WebFetch",
+      "WebSearch",
+      "Workflow",
+      "Write",
+      "mcp__shop__shop_motto"
+     ],
+     "mcp_servers": [
+      {
+       "name": "shop",
+       "status": "connected",
+       "source": "project"
+      }
+     ],
+     "skills": [
+      "deep-research",
+      "design",
+      "design-sync",
+      "dataviz",
+      "update-config",
+      "verify",
+      "debug",
+      "code-review",
+      "simplify",
+      "batch",
+      "fewer-permission-prompts",
+      "doctor",
+      "loop",
+      "claude-api",
+      "workflow-authoring",
+      "run",
+      "run-skill-generator",
+      "plugin-authoring"
+     ]
+    },
+    "files_added": [
+     ".aek_hook_post_tool_use",
+     ".aek_hook_session_start"
+    ],
+    "files_changed": [],
+    "files_deleted": [],
+    "diff": "",
+    "restored_before_check": [],
+    "check": null,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 75,
+     "cache_read_tokens": 28482,
+     "cache_write_tokens": 5565
+    },
+    "cost_usd": 0.0176453,
+    "turns": 2,
+    "stop_reason": "success",
+    "is_error": false,
+    "permission_denials": 0,
+    "exit_code": 0,
+    "seconds": 2.82,
+    "stderr": "⚠ claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai login · Unset it to load your organization's connectors\n"
+   },
+   "expected": {
+    "final_matches": "(?i)baseline"
+   },
+   "latency_ms": 2870.6314580049366,
+   "cost_usd": 0.0176453,
+   "judge_reason": "1 checks held",
+   "error": null,
+   "tags": [
+    "git"
+   ],
+   "cluster": null
+  }
+ ],
+ "total_cost_usd": 0.10642199999999999,
+ "pass_rate": 1.0,
+ "mean_score": 1.0,
+ "mean_latency_ms": 4159.347333261394,
+ "name": "real smoke: hooks, MCP, follow-up, git",
+ "created_at": "2026-11-29T21:42:51+00:00",
+ "repeats": 1,
+ "cases": [
+  {
+   "case_id": "hooks_run",
+   "trials": 1,
+   "passes": 1,
+   "mean_score": 1.0,
+   "errors": 0,
+   "score_variance": 0.0,
+   "tags": [
+    "hooks"
+   ],
+   "cluster": null
+  },
+  {
+   "case_id": "mcp_tool_call",
+   "trials": 1,
+   "passes": 1,
+   "mean_score": 1.0,
+   "errors": 0,
+   "score_variance": 0.0,
+   "tags": [
+    "mcp"
+   ],
+   "cluster": null
+  },
+  {
+   "case_id": "follow_up_same_session",
+   "trials": 1,
+   "passes": 1,
+   "mean_score": 1.0,
+   "errors": 0,
+   "score_variance": 0.0,
+   "tags": [
+    "follow-up"
+   ],
+   "cluster": null
+  },
+  {
+   "case_id": "git_baseline",
+   "trials": 1,
+   "passes": 1,
+   "mean_score": 1.0,
+   "errors": 0,
+   "score_variance": 0.0,
+   "tags": [
+    "git"
+   ],
+   "cluster": null
+  }
+ ],
+ "pass_rate_ci": [
+  0.5101091635454027,
+  1.0
+ ],
+ "ci_method": "wilson",
+ "stderr": 0.0,
+ "clustered_stderr": null,
+ "n_clusters": null,
+ "n_errors": 0,
+ "spec": {
+  "dataset": "4105e5364f52",
+  "judge": "7a60b87b647c",
+  "judge_config": {
+   "judge": "OutcomeJudge",
+   "config": {
+    "only": null
+   }
+  },
+  "git_sha": "d26ef6512c7b",
+  "kit_version": "0.3.0",
+  "agent": {
+   "agent": "claude",
+   "command": [
+    "claude",
+    "-p",
+    "{prompt}",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--permission-mode",
+    "acceptEdits",
+    "--permission-prompts",
+    "none",
+    "--setting-sources",
+    "project,local",
+    "--max-budget-usd",
+    "0.25",
+    "--model",
+    "sonnet",
+    "--allowedTools",
+    "Bash(git log:*)",
+    "mcp__shop__shop_motto"
+   ],
+   "format": "claude",
+   "harness": {
+    "harness": "smoke harness",
+    "files": {
+     ".claude/settings.json": "38aee66efaa3",
+     ".mcp.json": "03425daef0ea",
+     "CLAUDE.md": "6c254eef8109",
+     "tools/mcp_motto.py": "ced1f06b82ef"
+    }
+   },
+   "fixture": "6c32c217ba36",
+   "check": null,
+   "timeout": 180,
+   "protect": [],
+   "git": true
+  }
+ }
+}

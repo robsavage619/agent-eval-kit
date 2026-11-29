@@ -456,3 +456,18 @@ async def test_git_workspace_starts_on_a_clean_committed_tree(tmp_path):
     r = run.results[0]
     assert r.error is None and r.passed, r.error or r.judge_reason
     assert r.actual["files_changed"] == ["a.txt"] and r.actual["files_added"] == []  # .git ignored
+
+
+async def test_compare_can_be_restricted_to_one_planned_tag(tmp_path, capsys):
+    golden = GoldenSet.from_jsonl(DEMO / "cases.jsonl")
+    h = Harness.from_dir(DEMO / "harness")
+    a = await run_evals(
+        golden, _demo_agent(h.without(".claude/skills/fix-failing-test")), OutcomeJudge()
+    )
+    b = await run_evals(golden, _demo_agent(h), OutcomeJudge())
+    (tmp_path / "a.json").write_text(a.model_dump_json())
+    (tmp_path / "b.json").write_text(b.model_dump_json())
+    args = ["compare", str(tmp_path / "a.json"), str(tmp_path / "b.json"), "--ablation"]
+    assert main([*args, "--tag", "fix"]) in (0, 1)
+    assert "over 6 paired cases" in capsys.readouterr().out
+    assert main([*args, "--tag", "no-such-tag"]) == 2
