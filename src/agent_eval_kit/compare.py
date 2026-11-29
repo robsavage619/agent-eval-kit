@@ -20,17 +20,24 @@ fails the gate.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 from .harness import CaseSummary, EvalRun
-from .stats import bootstrap_mean_ci, mcnemar_exact, min_detectable_effect, standard_error
+from .stats import (
+    bootstrap_mean_ci,
+    mcnemar_exact,
+    min_detectable_effect,
+    paired_permutation_p,
+    standard_error,
+)
 
 Status = Literal[
     "regressed", "improved", "degraded", "unchanged", "flaky", "error", "new", "removed"
 ]
 Verdict = Literal["regression", "improvement", "no_detectable_change"]
+Mode = Literal["regression", "ablation"]
 
 
 class CaseChange(BaseModel):
@@ -41,6 +48,7 @@ class CaseChange(BaseModel):
     baseline_score: float | None
     current_score: float | None
     critical: bool = False
+    tags: list[str] = Field(default_factory=list)
 
 
 class Comparison(BaseModel):
@@ -71,6 +79,17 @@ class Comparison(BaseModel):
     critical_regressions: list[str] = Field(default_factory=list)
     changes: list[CaseChange] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    agent_changes: list[str] = Field(default_factory=list)
+    """What differs between the two agents' specs: harness files added, removed
+    or edited, command, fixture. Empty when neither run recorded a spec."""
+    mode: Mode = "regression"
+    pass_rate_delta: float = 0.0
+    """Mean over paired cases of (current - baseline) per-case pass rate."""
+    pass_rate_delta_ci: tuple[float, float] = (0.0, 0.0)
+    pass_rate_p: float = 1.0
+    """Sign-flip permutation p-value for ``pass_rate_delta`` (the ablation test)."""
+    baseline_effort: dict[str, float | None] = Field(default_factory=dict)
+    current_effort: dict[str, float | None] = Field(default_factory=dict)
 
     @property
     def should_fail(self) -> bool:
@@ -87,6 +106,24 @@ def min_flips(alpha: float = 0.05) -> int:
     while mcnemar_exact(b, 0) >= alpha:
         b += 1
     return b
+
+
+def agent_diff(base: dict[str, Any], curr: dict[str, Any]) -> list[str]:
+    """Human-readable differences between two ``agent.describe()`` records."""
+    if not base or not curr:
+        return []
+    out: list[str] = []
+    bh, ch = base.get("harness") or {}, curr.get("harness") or {}
+    if bh.get("harness") != ch.get("harness"):
+        out.append(f"harness: {bh.get('harness')} -> {ch.get('harness')}")
+    bf, cf = bh.get("files") or {}, ch.get("files") or {}
+    out += [f"+ {p}" for p in sorted(set(cf) - set(bf))]
+    out += [f"- {p}" for p in sorted(set(bf) - set(cf))]
+    out += [f"~ {p}" for p in sorted(set(bf) & set(cf)) if bf[p] != cf[p]]
+    for key in ("command", "format", "fixture", "check", "timeout"):
+        if base.get(key) != curr.get(key):
+            out.append(f"{key}: {base.get(key)} -> {curr.get(key)}")
+    return out
 
 
 def _status(base: CaseSummary, curr: CaseSummary) -> Status:
@@ -109,7 +146,18 @@ def compare_runs(
     alpha: float = 0.05,
     critical_tag: str = "critical",
     seed: int = 0,
+    mode: Mode = "regression",
 ) -> Comparison:
+    """Compare two runs case by case.
+
+    ``mode="regression"`` asks whether a change broke something that worked:
+    cases flaky in the baseline are set aside and the verdict is an exact
+    McNemar test on cases that flipped. ``mode="ablation"`` asks whether one
+    arm beats another (a harness with a skill against one without), where
+    either arm may be flaky by nature: the verdict is a sign-flip permutation
+    test on per-case pass-rate differences, which uses every paired case.
+    Critical cases fail the gate in both modes if they get worse.
+    """
     base_cases = {c.case_id: c for c in baseline.cases}
     curr_cases = {c.case_id: c for c in current.cases}
 
@@ -135,6 +183,7 @@ def compare_runs(
                 baseline_score=base.mean_score if base and base.trials else None,
                 current_score=curr.mean_score if curr and curr.trials else None,
                 critical=critical,
+                tags=either.tags if either else [],
             )
         )
 
@@ -187,9 +236,16 @@ def compare_runs(
     regressed = sum(c.status == "regressed" for c in changes)
     improved = sum(c.status == "improved" for c in changes)
     p_value = mcnemar_exact(regressed, improved)
-    if p_value < alpha and regressed > improved:
+    rate_deltas = [c.pass_rate - b.pass_rate for b, c in paired]
+    rate_delta = sum(rate_deltas) / n if n else 0.0
+    rate_p = paired_permutation_p(rate_deltas, seed=seed)
+    if mode == "ablation":
+        test_p, worse, better = rate_p, rate_delta < 0, rate_delta > 0
+    else:
+        test_p, worse, better = p_value, regressed > improved, improved > regressed
+    if test_p < alpha and worse:
         verdict: Verdict = "regression"
-    elif p_value < alpha and improved > regressed:
+    elif test_p < alpha and better:
         verdict = "improvement"
     else:
         verdict = "no_detectable_change"
@@ -227,4 +283,11 @@ def compare_runs(
         critical_regressions=critical_regressions,
         changes=changes,
         warnings=warnings,
+        agent_changes=agent_diff(bs.agent, cs.agent),
+        mode=mode,
+        pass_rate_delta=rate_delta,
+        pass_rate_delta_ci=bootstrap_mean_ci(rate_deltas, seed=seed),
+        pass_rate_p=rate_p,
+        baseline_effort=baseline.effort(),
+        current_effort=current.effort(),
     )

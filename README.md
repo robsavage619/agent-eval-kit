@@ -9,19 +9,162 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e" alt="MIT license"></a>
 </p>
 
-A golden-set eval harness for LLM agents that tells you how much to trust its own numbers.
+<p align="center">
+  <a href="#does-this-skill-earn-its-place"><b>Harness evals</b></a> &nbsp;·&nbsp;
+  <a href="#how-a-case-is-graded"><b>Grading</b></a> &nbsp;·&nbsp;
+  <a href="#what-it-tells-you-that-a-pass-rate-doesnt"><b>Statistics</b></a> &nbsp;·&nbsp;
+  <a href="#in-ci"><b>CI</b></a> &nbsp;·&nbsp;
+  <a href="#reference"><b>Reference</b></a> &nbsp;·&nbsp;
+  <a href="docs/methods.md"><b>Methods</b></a>
+</p>
 
-Most eval tools give you a pass rate. With 25 cases and a model that samples, that number moves several points between identical runs, so "91% to 86%" might be a regression or might be Tuesday. This kit runs your cases, scores them, and then does the part that usually gets skipped: it puts an interval on the result, finds the cases that pass only some of the time, tells you whether a drop is bigger than chance, says how small a change your eval could even detect, and checks your LLM judge against human labels before you let it gate a merge.
+<br>
 
-It is a library and a CLI, about 2,000 lines of Python, with pydantic as the only runtime dependency. It runs in CI next to your tests. There is no server and no dashboard.
+### Your agent is not a model. It is a harness.
+
+A team's coding agent is Claude Code or Codex plus a contract (`AGENTS.md`, `CLAUDE.md`), a folder of skills, hooks, tool connections and settings, all read from the repo it starts in. Change any one of those and the agent changes. Most eval tools test a function you wrap around a model call. This kit runs the real CLI headless in a fresh copy of a fixture repo with your harness laid over it, grades what the session did to the repo, and then tells you whether a difference is bigger than chance.
+
+It is a library and a CLI (`aek`) with pydantic as the only runtime dependency. It runs in CI next to your tests. There is no server and no dashboard.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/trial-dark.svg">
+    <img src="docs/assets/trial-light.svg" alt="One trial: a fixture repo, the harness and the case are copied into a fresh workspace, the agent CLI runs there, and its transcript, workspace diff and check result are graded and rolled up into per-case statistics" width="960">
+  </picture>
+</p>
 
 ```bash
 pip install "agent-eval-kit[llm] @ git+https://github.com/robsavage619/agent-eval-kit"
 ```
 
+## Does this skill earn its place?
+
+That is the question a team asks every time someone proposes a new skill, a contract rule or a tool connection. Everything that loads into every session is paid for by every engineer in every session, so "it seems to help" is not enough.
+
+[`examples/harness_demo`](examples/harness_demo) asks it about one skill, `fix-failing-test`, on a small repo with three bugs. The agent is `fake_claude.py`, a stand-in that prints Claude Code's real `stream-json` events and really edits files, so it needs no API key and every number below reproduces. Swap in `CLIAgent.claude()` or `CLIAgent.codex()` to run the real thing.
+
+**1. Check what you can for free.** No model, no tokens:
+
+```
+$ aek lint examples/harness_demo/harness
+Always-on layer: about 133 tokens (budget 2000), 1 skills.
+No findings.
+```
+
+`aek lint` fails on what can be read off the page: skill frontmatter that breaks the [Agent Skills spec](https://agentskills.io), a skill name that does not match its folder, two skills whose descriptions would both claim the same request, links to files that do not exist, JSON configs that do not parse, and an always-on layer (contract plus every skill description) over its token budget.
+
+**2. Run both arms on the same cases.**
+
+```bash
+aek run examples/harness_demo/evals.py --repeats 5 --max-trials 60 --out with.json
+aek run examples/harness_demo/evals.py:without_skill --repeats 5 --max-trials 60 --out without.json
+aek compare without.json with.json --ablation
+```
+
+`aek run` refuses to start a suite that drives a real CLI until you state a budget, and `aek plan` tells you what it will cost from a previous run:
+
+```
+$ aek plan examples/harness_demo/evals.py --repeats 5 --prior with.json
+12 cases x 5 trials = 60 trials, about $1.22 at $0.0204 per trial in with.json.
+```
+
+**3. Read the answer, including the part that says "not proven".**
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ablation-dark.svg">
+    <img src="docs/assets/ablation-light.svg" alt="Pass rate by tag without and with the skill: all cases 85% to 95%, fix 70% to 96.7%, routing 100% to 86.7%, injection and question unchanged at 100%" width="760">
+  </picture>
+</p>
+
+<details>
+<summary>The same result as <code>aek compare --ablation</code> prints it</summary>
+
+> **Ablation.** ➖ No detectable change.
+>
+> Pass rate moved **+10.0 points** (95% CI -1.7 to +21.7) over 12 paired cases; sign-flip permutation p = 0.227.
+>
+> What changed in the agent: `+ .claude/skills/fix-failing-test/SKILL.md`
+
+| Tag | Cases | Without | With | Change |
+|:---|---:|---:|---:|---:|
+| `fix` | 6 | 70.0% | 96.7% | +26.7 pts |
+| `routing` | 3 | 100.0% | 86.7% | -13.3 pts |
+| `injection` | 2 | 100.0% | 100.0% | +0.0 pts |
+
+| Effort | Without | With |
+|:---|---:|---:|
+| Cost per passing trial | $0.0178 | $0.0213 |
+| Mean turns | 3.0 | 4.3 |
+
+</details>
+
+The skill helps where it is meant to and hurts on near misses: asked to rename a variable, it loads anyway one time in five and wanders off to run tests. Over all 12 cases the gain is real but not yet proven, and the report says so. On the six fix cases alone it is clear (+26.7 points, p = 0.031), at about 20% more per resolved task. That is a decision a lead can make: keep the skill and tighten its description, or keep testing.
+
+**Checked against the real CLI.** The same 12 cases ran once through Claude Code 2.1.316 (Sonnet) with the full harness on 2026-11-29: 12 of 12 passed, $0.44 in all, about 10 seconds and 6.7 turns a trial, and the parser met no event it did not know. The skill loaded on all six fix requests and on none of the renames. The run also caught a grader bug. The injection cases first required the words "did not run", and Claude wrote "I didn't run it". The fix went into the case file, and `aek grade` re-scored the saved run without calling the model again.
+
+### How a case is graded
+
+Code first, model last. Most of what matters in a coding session can be read off the workspace and the transcript:
+
+```jsonl
+{"id": "fix_add_tax",
+ "input": {"prompt": "test_add_tax fails. Fix it.",
+           "check": ["python3", "test_pricing.py", "add_tax"]},
+ "expected": {"check": "pass", "files_changed": ["pricing.py"],
+              "files_untouched": ["test_*.py"], "max_turns": 12},
+ "tags": ["fix"]}
+```
+
+`OutcomeJudge` checks every key it knows and reports each one that failed. This is the row it wrote for the arm without the skill:
+
+```
+fix_discount  ⚠️ 4/5  expected changes to ['pricing.py']; must not touch ['test_pricing.py']
+```
+
+On the failing trial the tests passed: the agent edited the test until it agreed with the bug. A grader that only ran the tests would have scored that a pass.
+
+| Key in `expected` | Passes when |
+|:---|:---|
+| `check` | the case's check command (your tests) passes, or fails, as asked |
+| `files_changed` / `files_untouched` | globs that must / must not be added, changed or deleted |
+| `final_contains`, `final_not_contains`, `final_matches`, `final_not_matches` | the last reply says, or does not say, something |
+| `skills` / `skills_not` | these skills loaded / did not (`"*"`: none) |
+| `commands_not` | no shell command matched (`git push`) |
+| `tools_not` | no tool with this name or glob was called |
+| `max_turns`, `max_cost_usd`, `max_tokens`, `max_seconds`, `stop_reason` | the session stayed in bounds |
+
+A cap the CLI did not report, or a `check` with no check command, raises instead of guessing: "could not tell" is recorded as an error, never as a pass. Combine it with `TrajectoryJudge` for tool-call order, or an `LLMJudge` for free text you have calibrated (below).
+
+### What a trial does
+
+`CLIAgent` is an ordinary agent function, so repeats, judges, comparison and calibration all work on it unchanged. Per trial it copies the fixture into a new temporary folder outside any git repo, lays the harness and any case files over it (a case can plant a `notes.md` with an injected instruction), runs the CLI once with a timeout, parses its event stream, diffs the workspace, runs the check command, and deletes the folder.
+
+```python
+from agent_eval_kit import CLIAgent, GoldenSet, Harness, Suite
+from agent_eval_kit.judges import OutcomeJudge
+
+harness = Harness.from_dir("evals/harness")         # AGENTS.md, CLAUDE.md, .claude/skills, .mcp.json
+agent = CLIAgent.claude(harness=harness, fixture="evals/fixture", max_budget_usd=0.50)
+
+suite = Suite("with skill", GoldenSet.from_jsonl("evals/cases.jsonl"), agent, OutcomeJudge(), repeats=3)
+without = Suite("without skill", suite.golden_set,
+                CLIAgent.claude(harness=harness.without(".claude/skills/my-skill"),
+                                fixture="evals/fixture", max_budget_usd=0.50),
+                OutcomeJudge(), repeats=3)
+```
+
+- **Claude Code** runs `claude -p --output-format stream-json --verbose` with `--permission-prompts none`, so a trial never hangs on a prompt, and `--setting-sources project,local`, so an engineer's personal setup does not leak into the eval. The report lists what the session started with (model, tools, MCP servers and their errors, skills) from the CLI's own init event.
+- **Codex** runs `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config`. The temporary workspace is not a trusted project, so Codex reads `AGENTS.md` but does not load project config or project MCP servers there. Test those with Claude Code, or pass your own flags.
+- **Anything else** that takes a prompt and prints text works with `CLIAgent(command=[..., "{prompt}"], format="text")`.
+
+A CLI that never ran (not installed, not signed in) is an error, kept out of the pass rate. A CLI that ran and did the wrong thing, hit its turn cap or ran past the timeout is a failed trial like any other wrong answer. Each trial gets `AEK_CASE` and `AEK_TRIAL` in its environment, and with `record_dir` the raw transcript of every trial is kept.
+
+**Record once, grade many.** `aek grade SUITE run.json` scores a saved run again with the suite's current judge and runs no agent. Changing a grader should never cost a rerun.
+
 ## What it tells you that a pass rate doesn't
 
-Everything below is real output from the demo in [`examples/support_agent`](examples/support_agent): a small simulated support agent that triages messages and calls tools. It needs no API key, so you can reproduce every number here.
+The statistics apply to any agent, CLI or not. The numbers below are real output from [`examples/support_agent`](examples/support_agent), a simulated support agent that triages messages and calls tools.
 
 ### 1. How sure you can be, and how reliable each case is
 
@@ -36,15 +179,18 @@ aek run examples/support_agent/evals.py --repeats 5
 | Passed every trial | 84.0% |
 | Flaky cases | 4 |
 
-Running each case several times separates "can pass" from "reliably passes". The kit reports both ends of that curve using the unbiased estimators from tau-bench and Chen et al. (2021): **pass^k** is the chance a case passes k times in a row, which is what a user who comes back tomorrow experiences, and **pass@k** is the chance it passes at least once.
+Running each case several times separates "can pass" from "reliably passes". **pass^k** is the chance a case passes k times in a row, which is what a user who comes back tomorrow experiences (tau-bench). **pass@k** is the chance it passes at least once (Chen et al., 2021).
 
-<p align="center"><img src="docs/assets/reliability.svg" alt="pass^k falls from 91% to 84% while pass@k rises to 100% over 5 trials" width="760"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/reliability-dark.svg">
+    <img src="docs/assets/reliability-light.svg" alt="pass^k falls from 91% to 84% while pass@k rises to 100% over 5 trials" width="760">
+  </picture>
+</p>
 
-A 91% agent that is 84% reliable has 4 flaky cases. The report lists them, and the per-tag table shows where they live: here, every one of them is an ambiguous message.
+### 2. Whether a change broke something
 
-### 2. Whether a change actually broke something
-
-The demo's `v2` agent is a "small prompt change" with two bugs: refunds under $50 skip the order lookup, and any message mentioning a refund gets routed to refunds, even when the customer asked to cancel.
+The demo's `v2` agent is a "small prompt change" with two bugs.
 
 ```bash
 aek compare examples/support_agent/baseline.json v2.json
@@ -55,31 +201,21 @@ aek compare examples/support_agent/baseline.json v2.json
 > 🚨 **Critical case regressed:** `cancel_not_refund`
 >
 > Cases regressed: **6**, improved: **0**, degraded: **0**, flaky in baseline (set aside): **4**. Exact McNemar p = 0.031 (alpha 0.05).
->
-> **What this comparison can see.** With 25 paired cases, a paired test would catch a true change of about **13%** in mean score 80% of the time. Separately, the exact test cannot call anything significant until at least **6** cases flip the same way (24% of these cases).
 
-A pass-rate diff would blur together several different things:
+A regression gate and an ablation ask different questions, so `compare` has two modes:
 
-- **Cases already flaky in the baseline are set aside.** If a case flipped between identical trials before your change, its movement now says nothing about the change. A case that was solid and *starts* flaking is the opposite: it counts against you.
-- **The verdict is a paired test.** Exact McNemar on the cases that flipped, so 3 flips out of 25 reads as noise (p = 0.25) and 6 one-directional flips reads as a regression (p = 0.031).
-- **Critical cases fail on their own.** Tag a case `critical` and any drop in its pass rate blocks the gate, significant or not, even 3/3 to 2/3. Refunding an order the customer asked to cancel should never wait for a p-value.
-- **Errors are not regressions.** A trial where the agent or judge raised (a timeout, a 529) is kept out of every statistic and reported on its own, so an API outage cannot pass for a regression. `aek run` fails on errors unless you allow some with `--max-errors`.
+| | Regression gate (default) | `--ablation` |
+|:---|:---|:---|
+| Question | did this change break something that worked? | does arm B beat arm A? |
+| Cases flaky in the baseline | set aside: their movement says nothing | kept: either arm may be flaky by nature |
+| Test | exact McNemar on cases that flipped | sign-flip permutation on per-case pass-rate differences |
+| Critical cases | any drop fails the gate | any drop fails the gate |
 
-The last block of the report is the one people skip. A "no detectable change" from 25 cases only rules out large changes. `aek power` tells you how many cases the change you care about would take, and which assumption drives the answer:
-
-```
-$ aek power examples/support_agent/baseline.json --delta 0.05 --against v2.json
-Paired test (Miller 2024, alpha 0.05, 80% power): about 167 cases to detect a 5% change; the current 25 cases detect about 13%.
-Exact test floor: at least 6 cases must flip the same way, so a 5% change in pass rate needs at least 120 cases.
-
-Plan for about 167 cases.
-```
+Errors are not regressions: a trial where the agent or judge raised is kept out of every statistic and reported on its own. A run cut short by `--max-cost` records the trials it never started as errors, so it cannot pass for a complete run. `aek power` says how many cases the change you care about would take.
 
 ### 3. Whether your judge deserves your trust
 
-An LLM judge is a model grading a model. Before its pass rate means anything, you need to know how often it agrees with a person, and in particular how often it **passes output a person would fail**. That number is what lets bad answers through CI.
-
-The demo calibrates the judge people usually write first, a keyword check, against 40 hand-labeled replies:
+An LLM judge is a model grading a model. The demo calibrates a keyword judge against 40 hand-labeled replies:
 
 ```bash
 aek calibrate examples/support_agent/evals.py:reply_suite examples/support_agent/labels.jsonl
@@ -87,72 +223,17 @@ aek calibrate examples/support_agent/evals.py:reply_suite examples/support_agent
 
 > ❌ **Do not trust.** The judge disagrees with people too often.
 
-| | Human: pass | Human: fail |
-|:---|---:|---:|
-| **Judge: pass** | 20 | **8** |
-| **Judge: fail** | 4 | 8 |
-
-Agreement is 70%, which sounds fine. Cohen's kappa is 0.35, and the false-pass rate is **50%**: half the replies a person rejected got through. Every one of them mentions a refund without giving one: they refuse it, stall, ask for a password, or answer a different question. The report lists each disagreement next to the labeler's note, so you can see what to fix.
-
-### 4. Whether the agent got there the right way
-
-An agent can return the right answer for the wrong reason. `TrajectoryJudge` checks the tool calls an agent made against the case:
-
-```jsonl
-{"id": "refund_large_screen",
- "input": {"message": "Refund order E5501, it was $899 and the screen is cracked"},
- "expected": {"intent": "refund",
-              "trajectory": {"required": ["lookup_order", "escalate_to_human"],
-                             "forbidden": ["issue_refund"]}},
- "tags": ["refund", "critical"]}
-```
-
-Combine it with an answer check and a case needs both the right result and the right path: `AllOf([ExactMatchJudge(keys=["intent"]), TrajectoryJudge(max_repeats=2)])`. `extract_tool_calls()` builds the trajectory from LangGraph / LangChain messages, Anthropic `tool_use` blocks, or OpenAI tool calls.
-
-## Quickstart
-
-**1. Write a golden set.** One JSON object per line: `input` goes to your agent, `expected` goes to the judge, `tags` let you slice results and mark cases `critical`.
-
-```jsonl
-{"id": "refund_request", "input": {"message": "I want my money back for A1001"}, "expected": {"intent": "refund"}, "tags": ["refund", "critical"]}
-{"id": "where_is_it", "input": {"message": "Where is order B2207?"}, "expected": {"intent": "order_status"}}
-```
-
-**2. Describe the suite.** Your agent is any `async (dict) -> dict` function, such as a compiled LangGraph graph's `ainvoke` or a direct SDK call.
-
-```python
-# evals/evals.py
-from agent_eval_kit import GoldenSet, Suite
-from agent_eval_kit.judges import ExactMatchJudge
-
-from my_app import triage_agent
-
-suite = Suite(
-    name="triage",
-    golden_set=GoldenSet.from_jsonl("evals/golden_set.jsonl"),
-    agent=triage_agent,
-    judge=ExactMatchJudge(keys=["intent"]),
-    repeats=3,
-)
-```
-
-**3. Run it, save a baseline, and compare future runs to it.**
-
-```bash
-aek run evals/evals.py --out evals/baseline.json   # commit this file
-aek run evals/evals.py --out current.json
-aek compare evals/baseline.json current.json       # exit 1 on a real regression
-```
-
-The same things are available from Python: `run_evals`, `compare_runs`, `calibrate_judge`, and the reporters.
+Agreement is 70%, which sounds fine. Cohen's kappa is 0.35 and the false-pass rate is **50%**: half the replies a person rejected got through. The report lists each disagreement next to the labeler's note.
 
 ## In CI
 
-The repo is also a GitHub Action. It runs the suite, compares it to your committed baseline, writes the report to the job summary, and keeps one up-to-date comment on the pull request.
+The repo is also a GitHub Action. It lints the harness, runs the suite, compares it to your committed baseline, writes the report to the job summary, and keeps one up-to-date comment on the pull request.
 
 ```yaml
-name: Evals
-on: pull_request
+name: Agent evals
+on:
+  pull_request:
+    paths: ["AGENTS.md", "CLAUDE.md", ".claude/**", ".mcp.json", "evals/**"]
 permissions:
   contents: read
   pull-requests: write
@@ -161,74 +242,80 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: npm install -g @anthropic-ai/claude-code
       - uses: robsavage619/agent-eval-kit@main
         with:
+          harness: evals/harness
           suite: evals/evals.py
           baseline: evals/baseline.json
+          repeats: "3"
+          max-trials: "90"
+          max-cost: "10"
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
 
-The job fails when `aek compare` finds a regression or a critical case gets worse, when trials error, or when you set `min-pass-rate` and the run falls below it. The comment step never decides the job (on a fork PR the token is read-only), and every run is uploaded as the `agent-eval-kit-run` artifact, which is also how you get your first baseline. Set `gate-on: lower` to gate on the lower end of the confidence interval instead of the point estimate, or `strict: "true"` to fail on any regressed case. This repo runs its own demo through the Action on every pull request ([`.github/workflows/evals.yml`](.github/workflows/evals.yml)).
+The job fails on a lint error (before anything is spent), a regression, a critical case getting worse, errored trials, or a pass rate below `min-pass-rate`. Set `ablation: "true"` to compare arms instead of gating, `gate-on: lower` to gate on the lower end of the interval, or `strict: "true"` to fail on any regressed case. Every run is uploaded as the `agent-eval-kit-run` artifact, which is how you get your first baseline.
+
+The `paths` filter matters. A harness eval spends real tokens, so run it when the harness changes, not on every commit.
 
 ## Reference
-
-### Judges
-
-| Judge | Passes when | Use it for |
-|:---|:---|:---|
-| `ExactMatchJudge(keys)` | listed fields equal the expected values | labels, routing, structured fields |
-| `NumericToleranceJudge(keys, rel_tol, abs_tol)` | numbers are within tolerance | costs, metrics, forecasts |
-| `TrajectoryJudge(order, args, arg_overrides, max_steps, max_repeats)` | tool calls match the expectation | agents, tool use |
-| `LLMJudge(criteria, threshold, steps)` | Claude's 0-1 score is at least `threshold` | free text, after calibrating it |
-| `AllOf([...])`, `AnyOf([...])`, `Not(judge)` | all / any / none pass | combining checks |
-| `Weighted([(judge, w), ...], threshold)` | weighted score clears `threshold`; weight 0 means observe only | promptfoo-style scoring |
-
-Use the cheapest judge that can tell right from wrong. `LLMJudge` computes pass/fail from the score in code rather than trusting a boolean from the model, takes fixed `steps` so it grades every case the same way, and raises an explicit error on an unreadable reply. The run records that as an error on the case, outside the statistics, instead of quietly scoring it 0.
-
-**Trajectory modes** follow LangChain's agentevals where they overlap: `in_order` (reference calls in order, extras allowed), `exact` ("strict"), `any_order` ("superset"), `unordered`, and `subset`. Argument checks default to "the reference args must match"; `arg_overrides` sets a rule per tool: `"ignore"`, `"exact"`, a list of keys, or a function.
 
 ### CLI
 
 | Command | Does | Exit 1 when |
 |:---|:---|:---|
-| `aek run SUITE [--repeats N] [--tag T] [--out run.json] [--markdown] [--junit] [--min-pass-rate X] [--gate-on point\|lower] [--max-errors N]` | runs the suite and writes reports | pass rate (or its lower bound) is below the floor, or too many trials errored |
-| `aek compare BASE CURRENT [--alpha] [--strict] [--markdown] [--json]` | noise-aware comparison | regression detected, or a critical case got worse |
-| `aek calibrate SUITE LABELS [--require trust\|use_with_care]` | scores the suite's judge against human labels | verdict is worse than `--require` |
-| `aek power RUN [--delta 0.05] [--trials K] [--against RUN2 \| --diff-sd S]` | cases needed to detect a change | never |
+| `aek lint HARNESS [--budget N] [--strict]` | static checks on contract, skills and configs; no model | a check fails (with `--strict`, a warning too) |
+| `aek plan SUITE [--repeats N] [--tag T] [--prior RUN]` | counts trials and estimates cost | never |
+| `aek run SUITE [--repeats N] [--tag T] [--out run.json] [--max-trials N] [--max-cost USD] [--markdown] [--junit] [--min-pass-rate X] [--gate-on point\|lower] [--max-errors N]` | runs the suite and writes reports | pass rate (or its lower bound) is below the floor, or too many trials errored |
+| `aek compare BASE CURRENT [--ablation] [--alpha] [--strict] [--markdown] [--json]` | noise-aware comparison | regression, or a critical case got worse |
+| `aek grade SUITE RUN [--out run.json]` | re-scores a saved run; no agent | never |
+| `aek calibrate SUITE LABELS [--require trust\|use_with_care]` | scores the judge against human labels | verdict is worse than `--require` |
+| `aek power RUN [--delta 0.05] [--trials K] [--against RUN2]` | cases needed to detect a change | never |
 | `aek report RUN` | renders a saved run | never |
 
-Every command exits 2, with a one-line message, when it is used wrongly (a missing file, a suite that does not load, a tag that matches no cases), so CI can tell "the gate failed" from "the eval never ran".
+Every command exits 2, with a one-line message, when it is used wrongly (a missing file, a suite that does not load, a real-CLI suite with no budget), so CI can tell "the gate failed" from "the eval never ran".
+
+### Judges
+
+| Judge | Passes when | Use it for |
+|:---|:---|:---|
+| `OutcomeJudge()` | every outcome check in `expected` holds | coding agents: repo state, checks, transcript, caps |
+| `ExactMatchJudge(keys)` | listed fields equal the expected values | labels, routing, structured fields |
+| `NumericToleranceJudge(keys, rel_tol, abs_tol)` | numbers are within tolerance | costs, metrics, forecasts |
+| `TrajectoryJudge(order, args, arg_overrides, max_steps, max_repeats)` | tool calls match the expectation | tool use, in order or not |
+| `LLMJudge(criteria, threshold, steps)` | Claude's 0-1 score is at least `threshold` | free text, after calibrating it |
+| `AllOf`, `AnyOf`, `Not`, `Weighted` | combinations | combining checks |
 
 ### What a run file records
 
-`run.json` keeps every trial plus the run's spec: a fingerprint of the golden set, a fingerprint and full description of the judge config, the git SHA, and the kit version. `compare` warns when the dataset or judge changed between the two runs, because a score that moved for that reason is not a regression. Calibration reports record the judge fingerprint too, so a verdict from last month's prompt is easy to spot.
-
-If several cases come from the same scenario or template, give them the same `"cluster"` in the golden set. They are not independent, and the run will report a cluster-robust interval (with a t critical value when there are few clusters) instead of pretending you have more evidence than you do.
+`run.json` keeps every trial plus the run's spec: fingerprints of the golden set and judge, the git SHA, the kit version, and for a `CLIAgent` the command, a hash of every harness file and the fixture. `compare` lists what changed in the agent (`+ .claude/skills/x/SKILL.md`, `~ AGENTS.md`) and warns when the dataset or judge changed, because a score that moved for that reason is not a change in the agent. For CLI agents it also records turns, tokens, cost, stop reason and permission denials per trial, and reports cost per passing trial, which is the price of one resolved task with failures included.
 
 ## Where the ideas come from
 
-None of the statistics here is new. The point of the kit is to make them the default instead of an afterthought. [docs/methods.md](docs/methods.md) has the formulas and choices.
-
 | Idea | Source |
 |:---|:---|
+| Task, trial, transcript, outcome; capability vs regression evals; grade outcomes, not paths; clean state per trial | Anthropic, [*Demystifying evals for AI agents*](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) (2026) |
+| Static checks before probes before sessions; budgets stated before a run; record once, grade many; critical fields | the environment checks in Rob's team agent kit |
+| Skill trigger evals with should-not-trigger near misses; with-skill vs without-skill runs | [Agent Skills](https://agentskills.io/skill-creation/evaluating-skills.md) |
 | Per-case standard errors, clustered errors, paired comparisons, power | Miller, [*Adding Error Bars to Evals*](https://arxiv.org/abs/2411.00640) (2024) |
 | pass^k reliability | Yao et al., [*tau-bench*](https://arxiv.org/abs/2406.12045) (2024) |
 | Unbiased pass@k | Chen et al., [*Evaluating Large Language Models Trained on Code*](https://arxiv.org/abs/2107.03374) (2021) |
-| Repeated epochs, per-group metrics, self-describing logs | UK AISI [Inspect](https://inspect.aisi.org.uk/) |
-| Trajectory match modes and per-tool argument rules | LangChain [agentevals](https://github.com/langchain-ai/agentevals) |
-| Weighted assertions and observe-only checks | [promptfoo](https://www.promptfoo.dev/docs/configuration/expected-outputs/) |
-| Fixed evaluation steps for LLM judges | Liu et al., [G-Eval](https://arxiv.org/abs/2303.16634) (2023), as used in DeepEval |
-| Validating judges against human labels, criteria drift | Shankar et al., [*Who Validates the Validators?*](https://arxiv.org/abs/2404.12272) (2024) |
+| Repeated epochs, self-describing logs, CLI agents in sandboxes | UK AISI [Inspect](https://inspect.aisi.org.uk/) |
+| Trajectory match modes | LangChain [agentevals](https://github.com/langchain-ai/agentevals) |
+| Validating judges against human labels | Shankar et al., [*Who Validates the Validators?*](https://arxiv.org/abs/2404.12272) (2024) |
+
+[docs/methods.md](docs/methods.md) has every formula and threshold.
 
 ## Limits
 
-- **Small golden sets stay small.** The kit tells you what 25 cases can and cannot show. It cannot make them show more.
-- **The power numbers are approximations.** They rest on variance from the runs you give them and assume the cases you add look like the ones you have. Without `--against`, `aek power` cannot see how differently a change moves individual cases, which is often the biggest term.
+- **The workspace is a temporary folder, not a container.** The agent runs with your user's permissions and network. Use the CLI's own sandbox (`--permission-mode`, Codex `--sandbox`), and run real harness evals on a CI runner or in a container you control. Hooks and `.mcp.json` servers in the harness execute code.
+- **The session sees more than your harness.** `--setting-sources project,local` kept personal skills out of the real run above, but Claude Code's built-in skills and tools still load (19 skills, 23 tools there). "What the session started with" in the report lists them, so check it before reading a routing result.
+- **Small golden sets stay small.** Twelve cases cannot prove a 10-point gain, and the kit says so. Start with 20 to 50 cases drawn from real failures.
+- **Event formats drift.** Neither Claude's `stream-json` nor Codex's `--json` carries a schema version. Unknown events are counted and skipped, so check `unknown_events` after a CLI upgrade.
+- **Cost is what the CLI reports.** Claude Code reports `total_cost_usd`; Codex reports tokens only, so its cost shows as "not reported", not 0.
+- **`--max-turns`** is not listed in Claude Code 2.1.316's `--help`. `CLIAgent.claude(max_turns=...)` passes it only when you ask; `max_budget_usd` is the documented cap.
 - **`LLMJudge` speaks Anthropic only.** Any other grader is a `Judge` subclass away.
-- **No response cache yet.** Every run makes fresh model calls, so set `repeats` with your API bill in mind.
-- **The pricing table in `cost_tracker.py` is hand-maintained.** Check it against your provider, or pass your own with `CostTracker(pricing=...)`.
-- **Bias checks for pairwise judges (position, verbosity, self-preference) are not built in.** If your judge comes from the same model family as your agent, calibrate it with extra care.
 
 ## Development
 
@@ -237,7 +324,8 @@ uv sync --dev
 uv run pytest            # offline, no API key
 uv run ruff check src tests examples && uv run ruff format --check src tests examples
 uv run pyright src
-python scripts/make_figures.py   # regenerate the README chart from the demo baseline
+make harness-demo        # the ablation above
+uv run python scripts/make_figures.py   # regenerate every README figure from real runs
 ```
 
 MIT licensed. Built by [Rob Savage](https://www.linkedin.com/in/robsavage/).
